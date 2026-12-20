@@ -44,7 +44,10 @@ export type ProjectSettings = {
   targets?: { session?: number; project?: number };
 };
 
+export type SyncTarget = { branch: string; folder: string; pullRequest: boolean };
+
 export type SyncState =
+  | { state: 'review'; url: string; dirty?: boolean }
   | { state: 'no-remote' }
   | { state: 'synced' }
   | { state: 'ahead'; commits: number }
@@ -57,6 +60,7 @@ export type SyncResult = {
   message: string;
   pulled: number;
   pushed: boolean;
+  pullRequestUrl?: string;
   /** Files where a teammate's version was kept as a separate copy. */
   conflictCopies: string[];
 };

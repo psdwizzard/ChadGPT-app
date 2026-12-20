@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import { emptyRepository, RepositoryFields, syncTarget } from './RepositoryFields';
 import { useStore } from './store';
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
@@ -11,7 +12,7 @@ export function Settings() {
   const [name, setName] = useState(app.author?.name ?? '');
   const [email, setEmail] = useState(app.author?.email ?? '');
   const [token, setToken] = useState('');
-  const [remote, setRemote] = useState(project?.remote ?? '');
+  const [repository, setRepository] = useState({ ...emptyRepository, ...project?.target, url: project?.remote ?? '' });
   const [busy, setBusy] = useState(false);
   const s = useStore.getState;
 
@@ -27,10 +28,16 @@ export function Settings() {
     try {
       if (name.trim() || email.trim()) await api.setAuthor({ name: name.trim() || 'Writer', email: email.trim() || 'writer@gitscribe.local' });
       if (token.trim()) await api.setToken(token.trim());
-      if (project && remote.trim() !== (project.remote ?? '')) {
-        if (remote.trim() && !/^https:\/\//.test(remote.trim())) throw new Error('The repository address should start with https://');
-        await api.setRemote(remote.trim());
-        s().set({ project: await api.projectInfo() });
+      const url = repository.url.trim();
+      const target = syncTarget(repository);
+      const previous = project?.target;
+      const targetChanged = previous && (
+        target.branch !== previous.branch || target.folder !== previous.folder || target.pullRequest !== previous.pullRequest
+      );
+      if (project && (url !== (project.remote ?? '') || (url && targetChanged))) {
+        if (url && !/^https:\/\//.test(url)) throw new Error('The repository address should start with https://');
+        await api.setRemote(url, target);
+        s().set({ project: await api.projectInfo(), sync: { state: 'no-remote' } });
       }
       s().set({ app: await api.appState(), settingsOpen: false });
       void s().refreshSync();
@@ -44,7 +51,7 @@ export function Settings() {
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal" role="dialog" aria-label="Settings">
+      <div className="modal settings" role="dialog" aria-label="Settings">
         <header>
           <h2>Settings</h2>
           <button className="icon-btn" onClick={close}>
@@ -86,6 +93,7 @@ export function Settings() {
               <li>Under “Repository access”, choose only your writing repository.</li>
               <li>
                 Under “Permissions → Contents”, choose <b>Read and write</b>.
+                {' '}For pull requests, also set “Pull requests” to <b>Read and write</b>.
               </li>
               <li>Generate it, copy it, and paste it above.</li>
             </ol>
@@ -100,8 +108,8 @@ export function Settings() {
           {project && (
             <section>
               <h3>This project's GitHub repository</h3>
-              <input className="field" placeholder="https://github.com/studio/game-writing.git" value={remote} onChange={(e) => setRemote(e.target.value)} />
-              <p className="hint">Create an empty repository on GitHub, paste its address here, then press Sync.</p>
+              <RepositoryFields value={repository} onChange={setRepository} />
+              <p className="hint">To share this local project, choose an empty repository or an empty folder on your team’s branch. Save, then press Sync.</p>
             </section>
           )}
         </div>

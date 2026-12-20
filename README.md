@@ -18,7 +18,9 @@ and Linux.
 **Video course:** [GitScribe Essentials](https://kenneth705.github.io/GitScribe/): a 12-minute
 overview plus fifteen 5-minute lessons, with chapters, transcripts and a shortcuts page.
 
-Writers: see [docs/writer-guide.md](docs/writer-guide.md).
+**Shared repositories:** In Settings or Download from GitHub, choose a branch and a
+project folder such as `Writing/Story`. GitScribe syncs just that folder. Enable **Use
+a pull request** for protected branches. See the [writer guide](docs/writer-guide.md#connecting-to-github).
 
 ## Run from source
 Needs Node.js 20+.

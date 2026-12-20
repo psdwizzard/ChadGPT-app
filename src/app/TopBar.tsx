@@ -6,6 +6,7 @@ import { CompileDialog } from './Compile';
 const SYNC_LABEL: Record<string, string> = {
   'no-remote': 'Connect GitHub',
   synced: 'Synced',
+  review: 'Sync',
   ahead: 'Sync',
   dirty: 'Sync',
   offline: 'Offline',
@@ -32,9 +33,11 @@ export function TopBar() {
         ? `${sync.commits} ${sync.commits === 1 ? 'change' : 'changes'} not yet on GitHub`
         : sync.state === 'error' || sync.state === 'offline'
           ? sync.message
-          : sync.state === 'dirty'
-            ? 'You have changes that are not on GitHub yet'
-            : 'Everything is backed up on GitHub';
+          : sync.state === 'review'
+            ? 'Sync to update your pull request or check for a merge'
+            : sync.state === 'dirty'
+              ? 'You have changes that are not on GitHub yet'
+              : 'Everything is backed up on GitHub';
 
   return (
     <div className={`topbar ${isMac() ? 'mac' : ''}`}>

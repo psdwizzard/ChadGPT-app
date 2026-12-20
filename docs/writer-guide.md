@@ -2,14 +2,51 @@
 
 GitScribe works like Scrivener: a **binder** of folders and documents on the left, the
 **editor** in the middle, and the **inspector** on the right. Everything you write is saved
-as plain text (Markdown) and backed up to GitHub, so nothing is ever locked inside the app.
+as plain text (Markdown) on your computer. Connect to GitHub to back it up and share it.
 
 ## Getting started
 1. **New project** on the start screen, or **Download from GitHub** to join your team's project.
-2. **Settings (⚙︎)**: enter your name (it appears in the history). To sync, paste a GitHub
-   token (the steps are in the dialog) and the repository address.
+2. **Settings (⚙︎)**: enter your name (it appears in the history). To sync, follow the steps below.
 3. Press **+ New** in the binder to create a document. Pick the kind of document you need:
    Character, Location, Quest, Dialogue, String Table, and so on. Each one starts from a template.
+
+## Connecting to GitHub
+
+For a private repository, set up access **before downloading**. In **Settings**, follow the
+link to create a fine-grained GitHub token. Select your team's repository and give it
+**Contents: Read and write**. If you use pull requests, also give it **Pull requests: Read
+and write**. Paste the token into **GitHub access** and save.
+
+- **Already writing locally?** Open your new or existing project, then go to **Settings**.
+  Choose an empty repository for a standalone project or an empty project folder on an
+  existing branch for a shared repository. Enter the details below, **Save**, then **Sync**.
+- **Joining a team?** Choose **Download from GitHub** on the start screen. Enter the details
+  below and choose where to keep your local copy. If the project folder is empty or contains
+  only `.gitkeep`, GitScribe starts a new project. Press **Sync** to share it. If the folder
+  contains other files but isn't a GitScribe project, choose a different folder instead.
+
+Use the same three fields in either place:
+
+| Field | Example | What to enter |
+| --- | --- | --- |
+| GitHub repository address | `https://github.com/studio/game-writing` | The repository itself, not a `/tree/…` link. |
+| Branch | `scaffold` | The team's destination branch. Defaults to `main`. |
+| Project folder | `Story` | The path inside the repository, not a path on your computer. Leave blank for the repository root. |
+
+In this example, only `Story` on `scaffold` is shared by GitScribe. For a dedicated writing
+repository on `main`, leave the folder blank and keep the default branch.
+
+### Sharing by pull request
+
+Check **Use a pull request** if your team reviews changes before merging. This is recommended
+for protected branches. **Sync** sends your changes to a separate branch and opens a pull
+request instead of writing directly to the destination branch. Click **View pull request**
+in the status bar to review it on GitHub.
+
+**Unsynced edits** means you have more changes locally. Press **Sync** to update the open
+pull request. After your team merges it, **Sync** again to pick up the merged work. If the
+pull request was closed without merging, your changes remain local; sync again to propose
+them in a new pull request.
 
 ## Writing
 - Your work saves itself as you type, and a version is kept every few minutes.

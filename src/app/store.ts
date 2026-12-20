@@ -2,9 +2,9 @@ import { create } from 'zustand';
 import { api } from './api';
 import type { Editor } from '@tiptap/react';
 import { countWords } from '../../core/doc';
-import type { BinderNode, Doc, DocMeta, ProjectSettings, SyncState } from '../../core/types';
+import type { BinderNode, Doc, DocMeta, ProjectSettings, SyncState, SyncTarget } from '../../core/types';
 
-type ProjectInfo = { root: string; settings: ProjectSettings; remote?: string };
+type ProjectInfo = { root: string; settings: ProjectSettings; remote?: string; target: SyncTarget };
 type AppState = Awaited<ReturnType<typeof api.appState>>;
 export type Toast = { id: number; text: string; kind: 'info' | 'error' | 'success' };
 export type BoardId = 'review' | 'problems' | 'relationships' | 'quests' | 'timeline' | 'beats' | 'codex';
@@ -133,7 +133,7 @@ export const useStore = create<Store>((set, get) => ({
   async setProject(p) {
     await get().flush();
     selectSeq++; // drop any document still loading from the previous project
-    set({ project: p, binder: null, selected: null, doc: null, view: 'editor', split: null, search: '', activeEditor: null, board: null });
+    set({ project: p, sync: { state: 'no-remote' }, binder: null, selected: null, doc: null, view: 'editor', split: null, search: '', activeEditor: null, board: null });
     if (!p) return;
     document.title = `${p.settings.name} — GitScribe`;
     const seq = selectSeq;
@@ -240,9 +240,11 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async refreshSync() {
-    if (get().sync.state === 'syncing') return;
+    const { project, sync } = get();
+    if (!project || sync.state === 'syncing') return;
     try {
-      set({ sync: await api.syncState() });
+      const next = await api.syncState();
+      if (get().project === project && get().sync === sync) set({ sync: next });
     } catch {
       /* ignore */
     }
@@ -256,8 +258,14 @@ export const useStore = create<Store>((set, get) => ({
     try {
       const res = await api.sync();
       get().toast(res.message, res.ok ? (res.conflictCopies.length ? 'info' : 'success') : 'error');
-      set({ sync: res.ok ? { state: 'synced' } : /offline|reach/i.test(res.message) ? { state: 'offline', message: res.message } : { state: 'error', message: res.message } });
-      if (res.ok && (res.pulled || res.conflictCopies.length)) {
+      if (res.ok) {
+        set({ sync: res.pullRequestUrl ? { state: 'review', url: res.pullRequestUrl } : { state: 'synced' } });
+        if (res.pullRequestUrl) void get().refreshSync();
+      } else {
+        set({ sync: { state: /offline|reach/i.test(res.message) ? 'offline' : 'error', message: res.message } });
+      }
+      // A push can fail after we have already merged the team's edits locally.
+      if (res.pulled || res.conflictCopies.length) {
         await get().refreshBinder();
         // Reload the open document only if the writer hasn't touched it since Sync started;
         // otherwise their newer text stays (sync never overwrites edits made meanwhile).
@@ -383,7 +391,9 @@ async function flushOnce(get: () => Store, set: (p: Partial<Store>) => void) {
     set({ contentStamp: get().contentStamp + 1 });
     const { status, label, synopsis, type, title } = doc.meta;
     set({ binder: patchNode(get().binder, doc.path, { status, label, synopsis, type, title }) });
-    if (get().sync.state === 'synced') set({ sync: { state: 'dirty' } });
+    const sync = get().sync;
+    if (sync.state === 'synced') set({ sync: { state: 'dirty' } });
+    if (sync.state === 'review' && !sync.dirty) set({ sync: { ...sync, dirty: true } });
   } catch (e) {
     get().toast(`Couldn't save: ${(e as Error).message}`, 'error');
   } finally {

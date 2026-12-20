@@ -26,7 +26,10 @@ describe('startup selection', () => {
       throw new Error(`Unexpected IPC call: ${name}`);
     } } });
 
-    const project = useStore.getState().setProject({ root: '/tmp/project', settings: { name: 'Project', version: 1, statuses: [], labels: [] } });
+    const project = useStore.getState().setProject({
+      root: '/tmp/project', target: { branch: 'main', folder: '', pullRequest: false },
+      settings: { name: 'Project', version: 1, statuses: [], labels: [] },
+    });
     await started;
     useStore.getState().set({ selected: { path: 'Characters/mira.md', kind: 'doc' } });
     resolveBinder(binder);

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { api } from './api';
 import { useStore } from './store';
 import { ask } from './Prompt';
 import { countWords } from '../../core/doc';
@@ -8,6 +9,10 @@ export function StatusBar() {
   const dirty = useStore((s) => s.dirty);
   const saving = useStore((s) => s.saving);
   const project = useStore((s) => s.project);
+  const sync = useStore((s) => s.sync);
+  const remote = project?.remote?.replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '');
+  const target = project?.target;
+  const destination = remote && target ? `${remote} · ${target.branch}${target.folder ? ` · ${target.folder}` : ''}` : 'Not connected to GitHub';
   const words = useMemo(() => (doc ? countWords(doc.body) : 0), [doc]);
   const chars = doc?.body.length ?? 0;
   const session = useStore((s) => s.sessionWords);
@@ -43,7 +48,13 @@ export function StatusBar() {
       </button>
       <span className="grow" />
       <span>{saving ? 'Saving…' : dirty ? 'Unsaved' : doc ? 'Saved' : ''}</span>
-      <span title={project?.root}>{project?.remote ? project.remote.replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '') : 'Not connected to GitHub'}</span>
+      {sync.state === 'review' && (
+        <span>
+          <a href={sync.url} onClick={(e) => (e.preventDefault(), void api.openExternal(sync.url))}>View pull request</a>
+          {(dirty || sync.dirty) && ' · Unsynced edits'}
+        </span>
+      )}
+      <span className="destination" title={`${destination}\n${project?.root}`}>{destination}</span>
     </div>
   );
 }

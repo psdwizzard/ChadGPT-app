@@ -528,6 +528,46 @@ describe('GitScribe app', () => {
     await expect.poll(() => fs.existsSync(path.join(root, 'World/Factions/tide-calendar.md'))).toBe(true);
   });
 
+  it('keeps a branch, folder and review mode with the local project, not in shared settings', async () => {
+    const url = 'https://github.com/studio/game.git';
+    const address = page.getByLabel('GitHub repository address');
+    const branch = page.getByLabel('Branch', { exact: true });
+    const folder = page.getByLabel('Project folder', { exact: true });
+    const review = page.getByLabel('Use a pull request');
+    const shared = read('gitscribe.json');
+    await page.click('button[title="Settings"]');
+    await address.fill(url);
+    await branch.fill('scaffold');
+    await folder.fill('Story');
+    await review.check();
+    expect(await page.locator('.modal footer').evaluate(el => el.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true);
+    await shot('folder-settings');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('studio/game · scaffold · Story', { exact: true }).waitFor();
+    await page.click('button[title="Close project"]');
+    await page.getByText('Download from GitHub', { exact: true }).click();
+    await page.setViewportSize({ width: 960, height: 600 });
+    await address.fill(url);
+    await branch.fill('scaffold');
+    await folder.fill('Story');
+    await review.check();
+    await page.getByText('Choose folder & download').scrollIntoViewIfNeeded();
+    expect(await page.locator('.welcome-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await shot('folder-download');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.setViewportSize({ width: 1400, height: 860 });
+    await page.locator('.recent-item').first().click();
+    await page.click('.topbar button[title="Settings"]');
+    expect(await address.inputValue()).toBe(url);
+    expect(await branch.inputValue()).toBe('scaffold');
+    expect(await folder.inputValue()).toBe('Story');
+    expect(await review.isChecked()).toBe(true);
+    expect(read('gitscribe.json')).toBe(shared);
+    await address.fill('');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.locator('.sync-btn:has-text("Connect GitHub")').waitFor();
+  });
+
   it('closes Settings with Escape', async () => {
     await page.click('button[title="Settings"]');
     await page.waitForSelector('.modal[aria-label="Settings"]');

@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import * as P from '../core/project';
 import * as G from '../core/git';
+import * as S from '../core/sync';
 import { importImage } from '../core/images';
 import { parseDoc } from '../core/doc';
 import * as C from '../core/comments';
@@ -13,7 +14,7 @@ import { buildDocx } from '../core/docx';
 import { slugify } from '../core/doc';
 import os from 'node:os';
 import { config } from './config';
-import type { Doc, SyncState } from '../core/types';
+import type { Doc, SyncState, SyncTarget } from '../core/types';
 
 let root: string | null = null;
 let lastSyncFailure: Extract<SyncState, { state: 'offline' | 'error' }> | null = null;
@@ -54,7 +55,7 @@ async function projectInfo() {
   return {
     root: r,
     settings: await P.readSettings(r),
-    remote: await G.getRemote(r),
+    ...await S.connection(r),
   };
 }
 
@@ -118,21 +119,14 @@ export const handlers = {
     await gitLocked(() => G.commitAll(dir, author(), 'Created project'));
     return openAt(dir);
   },
-  async cloneProject(url: string) {
+  async cloneProject(url: string, target: SyncTarget) {
     const r = await dialog.showOpenDialog(win(), {
       title: 'Choose where to download the project',
       properties: ['openDirectory', 'createDirectory'],
       buttonLabel: 'Download here',
     });
     if (r.canceled || !r.filePaths[0]) return null;
-    const repoName = url.replace(/\.git$/, '').split('/').pop() || 'project';
-    const dir = path.join(r.filePaths[0], repoName);
-    await G.cloneRepo(url.trim(), dir, config.getToken());
-    if (!(await P.isProject(dir))) {
-      // Empty or non-GitScribe repo: turn it into a project and push it up.
-      await P.createProject(dir, repoName);
-      await G.commitAll(dir, author(), 'Created project');
-    }
+    const dir = await gitLocked(() => S.downloadProject(r.filePaths[0], url.trim(), target, author(), config.getToken()));
     return openAt(dir);
   },
   async closeProject() {
@@ -149,9 +143,9 @@ export const handlers = {
     await P.writeSettings(r, s);
     return s;
   },
-  async setRemote(url: string) {
+  async setRemote(url: string, target: SyncTarget) {
     const r = need();
-    await G.setRemote(r, url.trim());
+    await gitLocked(() => S.configure(r, url.trim(), target));
     lastSyncFailure = null;
   },
 
@@ -362,12 +356,12 @@ export const handlers = {
   async syncState() {
     if (!root) return { state: 'no-remote' as const };
     if (lastSyncFailure) return lastSyncFailure;
-    return G.syncState(root);
+    return S.projectSyncState(root);
   },
   async sync() {
     const r = need();
     try {
-      const result = await gitLocked(() => G.sync(r, author(), config.getToken()));
+      const result = await gitLocked(() => S.syncProject(r, author(), config.getToken()));
       lastSyncFailure = result.ok ? null : /offline|reach/i.test(result.message)
         ? { state: 'offline', message: result.message }
         : { state: 'error', message: result.message };

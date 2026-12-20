@@ -261,6 +261,7 @@ kbd {
 .dot.synced {
   background: var(--ok);
 }
+.dot.review,
 .dot.ahead,
 .dot.dirty {
   background: var(--accent);
@@ -302,6 +303,14 @@ kbd {
 }
 .statusbar .grow {
   flex: 1;
+}
+.statusbar a {
+  color: var(--accent);
+}
+.statusbar .destination {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- binder ---------- */
@@ -868,10 +877,11 @@ kbd {
 }
 .welcome-card {
   width: min(880px, 92vw);
+  max-height: 90vh;
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   border-radius: 18px;
-  overflow: hidden;
+  overflow: auto;
   border: 1px solid var(--border);
   background: var(--panel);
   box-shadow: var(--shadow);
@@ -894,6 +904,25 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.welcome-actions .hint,
+.repository-fields .hint {
+  margin: 0;
+}
+.repository-fields .hint {
+  margin-top: 5px;
+}
+.repository-fields .row2,
+.repository-fields .pr-option {
+  margin-top: 12px;
+}
+.repository-fields .row2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.repository-fields .pr-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .big-action {
   display: flex;
@@ -975,6 +1004,14 @@ kbd {
   border: 1px solid var(--border-strong);
   background: var(--panel);
   box-shadow: var(--shadow);
+}
+.modal.settings {
+  width: min(660px, 92vw);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.modal.settings .body {
+  overflow: auto;
 }
 .modal header {
   display: flex;

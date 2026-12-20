@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from './api';
+import { emptyRepository, RepositoryFields, syncTarget } from './RepositoryFields';
 import { useStore } from './store';
 
 export function Welcome() {
@@ -8,7 +9,8 @@ export function Welcome() {
   const toast = useStore((s) => s.toast);
   const [mode, setMode] = useState<'home' | 'create' | 'clone'>('home');
   const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
+  const [repository, setRepository] = useState(emptyRepository);
+  const url = repository.url.trim();
   const [busy, setBusy] = useState(false);
 
   const run = async (fn: () => Promise<Awaited<ReturnType<typeof api.openProject>> | null>) => {
@@ -48,7 +50,7 @@ export function Welcome() {
                 <div className="ic">☁️</div>
                 <div>
                   <b>Download from GitHub</b>
-                  <span>Get a project your team already started</span>
+                  <span>Join a project or start one in a shared repository</span>
                 </div>
               </button>
               <button className="big-action" disabled={busy} onClick={() => run(() => api.openProjectDialog())}>
@@ -90,13 +92,11 @@ export function Welcome() {
               className="welcome-actions"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (url.trim()) void run(() => api.cloneProject(url.trim()));
+                if (url && !busy) void run(() => api.cloneProject(url, syncTarget(repository)));
               }}
             >
-              <label className="label" htmlFor="purl">
-                GitHub repository address
-              </label>
-              <input id="purl" className="field" autoFocus placeholder="https://github.com/studio/game-writing" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <RepositoryFields value={repository} onChange={setRepository} download />
+              <p className="hint">An empty project folder (or just .gitkeep) starts a new project. Otherwise it must contain a GitScribe project.</p>
               {!app.hasToken && (
                 <p className="hint">
                   Private repository? Add your GitHub access token in{' '}
@@ -110,7 +110,7 @@ export function Welcome() {
                 <button type="button" className="btn ghost" onClick={() => setMode('home')}>
                   Back
                 </button>
-                <button className="btn primary" disabled={!/^https:\/\//.test(url.trim()) || busy}>
+                <button className="btn primary" disabled={!/^https:\/\//.test(url) || busy}>
                   {busy ? 'Downloading…' : 'Choose folder & download'}
                 </button>
               </div>

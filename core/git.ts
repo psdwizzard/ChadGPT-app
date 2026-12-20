@@ -195,6 +195,13 @@ export async function sync(dir: string, author: Author, token?: string): Promise
   }
 
   try {
+    const remote = await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${BRANCH}` }).catch(() => null);
+    if (remote) {
+      const files = await git.listFiles({ fs, dir, ref: remote });
+      if (!files.includes('gitscribe.json') && files.some(p => p !== '.gitkeep')) {
+        return { ...result, message: 'This repository contains other files. Choose a dedicated project folder in Settings.' };
+      }
+    }
     const merged = await mergeFetched(dir, author);
     result.pulled = merged.pulled;
     result.conflictCopies = merged.conflictCopies;
@@ -250,10 +257,16 @@ export function mergeFolderOrder(ours: string, theirs: string): string {
  * Exported separately so tests can drive it after a plain-git fetch.
  */
 export async function mergeFetched(dir: string, author: Author): Promise<{ pulled: number; conflictCopies: string[] }> {
+  const theirsOid = await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${BRANCH}` }).catch(() => null);
+  if (!theirsOid) return { pulled: 0, conflictCopies: [] };
+  return mergeCommit(dir, author, theirsOid);
+}
+
+/** The incoming commit may represent just the writing subtree of a shared repository. */
+export async function mergeCommit(dir: string, author: Author, theirsOid: string) {
   const conflictCopies: string[] = [];
   const oursOid = await git.resolveRef({ fs, dir, ref: BRANCH }).catch(() => null);
-  const theirsOid = await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${BRANCH}` }).catch(() => null);
-  if (!oursOid || !theirsOid || oursOid === theirsOid) return { pulled: 0, conflictCopies };
+  if (!oursOid || oursOid === theirsOid) return { pulled: 0, conflictCopies };
   const [baseOid] = await git.findMergeBase({ fs, dir, oids: [oursOid, theirsOid] });
   if (baseOid === theirsOid) return { pulled: 0, conflictCopies }; // we're simply ahead
 
