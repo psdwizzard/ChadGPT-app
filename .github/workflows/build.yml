@@ -37,6 +37,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Get a real GitHub sign-in code
+        env:
+          CHAD_LIVE_GITHUB: '1'
+        run: npx vitest run tests/account.test.ts
       - run: npm run build
       - name: Installer name
         id: package

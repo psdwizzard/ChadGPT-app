@@ -50,7 +50,7 @@ afterEach(async () => {
   await fs.rm(dataDir, { recursive: true, force: true });
 });
 
-async function fakeGh(mode: 'success' | 'failed' | 'hang' | 'no-code' | 'token-error') {
+async function fakeGh(mode: 'success' | 'failed' | 'hang' | 'no-code' | 'token-error', copied = true) {
   const file = path.join(dataDir, 'gh.cjs');
   vi.stubEnv('GH_TOKEN', 'inherited');
   vi.stubEnv('GITHUB_TOKEN', 'inherited');
@@ -67,9 +67,9 @@ async function fakeGh(mode: 'success' | 'failed' | 'hang' | 'no-code' | 'token-e
       fs.writeFileSync(path.join(__dirname, 'dir'), dir);
       fs.writeFileSync(path.join(dir, 'credential'), 'fake-token');
       if (mode === 'no-code') process.exit(1);
-      process.stderr.write('! First copy your one-time code: ABCD-');
+      process.stderr.write(${copied} ? '! One-time code (ABCD-' : '! First copy your one-time code: ABCD-');
       setImmediate(() => {
-        process.stderr.write('1234\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n');
+        process.stderr.write((${copied} ? '1234) copied to clipboard' : '1234') + '\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n');
         if (mode === 'hang') fs.watch(dir, () => {});
         if (mode === 'failed') process.exitCode = 1;
         if (mode === 'success') process.stderr.write('Logged in as novelist\\n');
@@ -88,8 +88,8 @@ async function expectClean() {
   await expect(fs.stat(dir)).rejects.toMatchObject({ code: 'ENOENT' });
 }
 
-it('shows the short code first, signs in privately and forgets only our copy', async () => {
-  await fakeGh('success');
+it.each([true, false])('shows the short code first, signs in privately and forgets only our copy (gh copied it: %s)', async copied => {
+  await fakeGh('success', copied);
   const { api } = account;
   expect(await api.githubStatus()).toEqual({ configured: true, signedIn: false });
   expect(await api.startGitHubSignIn()).toEqual({ userCode: 'ABCD-1234', verificationUrl: 'https://github.com/login/device', expiresAt: expect.any(Number) });
@@ -192,3 +192,12 @@ it('only points sync at a confirmed private GitHub backup', async () => {
   expect(await connection(root)).toEqual({ remote: url, target: { branch: 'main', folder: '', pullRequest: false } });
   await expect(api.createStoryRepo('Other')).rejects.toThrow('already');
 });
+
+// Opt-in, run by CI on Windows and Mac: gh's wording has changed before, and a fake can't notice that.
+it.runIf(process.env.CHAD_LIVE_GITHUB)('gets a real code from GitHub', async () => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  const code = await account.api.startGitHubSignIn();
+  expect(code).toMatchObject({ userCode: expect.stringMatching(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/), verificationUrl: 'https://github.com/login/device' });
+  await account.api.signOutGitHub();
+}, 120_000);

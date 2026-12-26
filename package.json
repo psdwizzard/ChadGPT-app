@@ -1,7 +1,7 @@
 {
   "name": "chadgpt",
   "productName": "ChadGPT",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Write your story with Chad, a jacked unicorn who was told this was a gym",
   "private": true,
   "type": "module",

@@ -87,7 +87,8 @@ export function beginLogin(ctx: ModuleContext): Login {
       // --insecure-storage puts the new credential here. gh may still touch existing keychain entries.
       const result = await run(file, dir, loginArgs, signal, text => {
         if (code) return;
-        const userCode = /one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i.exec(text)?.[1];
+        // "One-time code (ABCD-1234) copied to clipboard", or "…your one-time code: ABCD-1234" where it can't copy.
+        const userCode = /one-time code:?\s*\(?([A-Z0-9]{4}-[A-Z0-9]{4})\b/i.exec(text)?.[1];
         const verificationUrl = /https:\/\/github\.com\/login\/device\b/.exec(text)?.[0];
         if (!userCode || !verificationUrl) return;
         clearTimeout(timer);
