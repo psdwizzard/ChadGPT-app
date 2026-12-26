@@ -2,11 +2,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { diffChars } from 'diff';
-import { newId, parseDoc, slugify } from '../../core/doc';
+import { pageChoices, inBook, type Choice } from '../../core/adventure';
+import { newId, parseDoc, serializeDoc, slugify } from '../../core/doc';
 import { docType } from '../../core/doctypes';
 import { atomicWrite, createDoc, FOLDER_META, saveDoc, trashNode } from '../../core/project';
 import { section } from '../../core/story';
 import type { StoryChange, ToolCallContext } from '../../core/contract';
+import type { DocMeta } from '../../core/types';
 import { optional, projectPath, StoryStore } from './storage';
 
 type Certainty = StoryChange['certainty'];
@@ -18,7 +20,8 @@ type Edit = { path: string; summary: string } & (
 );
 type Fact = { text: string; asOf?: string; bullet: string; header: boolean };
 type Patch = { at: number; before: string; replacement: string; fact?: Fact };
-type Undo = { kind: 'file'; hash: string } | {
+type Paths = { choices: Choice[]; ending: boolean };
+type Undo = { kind: 'file'; hash: string } | { kind: 'paths'; docId: string; before: Paths; after: Paths } | {
   kind: 'text'; docId?: string; body: string; at: number; length: number; before: string; fact?: Fact;
 };
 const edited = 'That part has changed since Chad wrote it. Nothing was changed.';
@@ -40,6 +43,14 @@ async function digest(file: string) {
   const handle = await fs.open(file);
   for await (const chunk of handle.createReadStream()) hash.update(chunk);
   return hash.digest('hex');
+}
+
+/** A new page that has since been connected to others is still the page Chad wrote. */
+async function untouched(file: string, hash: string) {
+  if (await digest(file) === hash) return true;
+  if (!file.endsWith('.md')) return false;
+  const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
+  return createHash('sha256').update(serializeDoc({ ...meta, choices: undefined, ending: undefined }, body)).digest('hex') === hash;
 }
 
 export async function rememberAsset(store: StoryStore, change: StoryChange) {
@@ -177,6 +188,44 @@ export async function edit(store: StoryStore, call: ToolCallContext, input: Edit
   });
 }
 
+const pathsOf = (meta: DocMeta): Paths => ({ choices: pageChoices(meta), ending: meta.ending === true });
+const samePaths = (a: Paths, b: Paths) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Connect pages of an adventure book. Each page gets its own card, because the writer may want to undo just one. */
+export async function connect(store: StoryStore, call: ToolCallContext,
+  pages: { path: string; choices: { text: string; to?: string }[]; ending?: boolean }[]) {
+  const results = [];
+  for (const page of pages) {
+    results.push(await store.ctx.writeStory(async root => {
+      if (root !== store.root) throw new Error('The story has changed.');
+      call.signal.throwIfAborted();
+      const index = await store.index.refresh();
+      const find = (rel: string) => {
+        const doc = index.get(rel);
+        if (!inBook(doc)) throw new Error(`${rel} is not a page of the book.`);
+        return doc;
+      };
+      const doc = find(page.path);
+      const file = await projectPath(root, doc.path);
+      const raw = await fs.readFile(file, 'utf8');
+      const { meta, body } = parseDoc(raw, doc.meta.title);
+      if (meta.status === 'Locked') throw new Error(`${meta.title} is locked. The writer must unlock it first.`);
+      const before = pathsOf(meta);
+      // Through JSON, as Undo will read it back: a choice without a page has no `to` at all.
+      const after: Paths = JSON.parse(JSON.stringify({ choices: page.choices.map(c => ({ text: c.text, to: c.to && find(c.to).meta.id })), ending: page.ending ?? false }));
+      if (samePaths(before, after)) return { paths: [], value: { path: doc.path, status: 'already set' } };
+      const n = after.choices.length;
+      const change: StoryChange = { id: newId(), kind: 'edited', path: doc.path, title: meta.title, docType: meta.type, certainty: 'canon',
+        summary: after.ending ? 'Marked as an ending' : n === 1 ? 'Set 1 choice' : `Set ${n} choices` };
+      await remember(root, change, { kind: 'paths', docId: meta.id, before, after });
+      await atomicWrite(file, serializeDoc({ ...meta, choices: after.choices, ending: after.ending || undefined }, body));
+      call.addChange(change);
+      return { paths: [doc.path], change, value: { path: doc.path, status: 'saved' } };
+    }));
+  }
+  return results;
+}
+
 /** Map the original interval through unrelated edits. An edit inside it is a conflict,
  * even if an identical phrase remains elsewhere in the document. */
 function locate(saved: string, current: string, at: number, length: number) {
@@ -239,7 +288,7 @@ export async function cardAction(store: StoryStore, chatId: string, messageId: s
     const file = await projectPath(root, change.path);
     const undo: Undo = data ? JSON.parse(data) : await syncedFact(root, old, chatId, messageId, file);
     if (undo.kind === 'file') {
-      if (accept || await digest(file) !== undo.hash) throw new Error(edited);
+      if (accept || !(await untouched(file, undo.hash))) throw new Error(edited);
       await projectPath(root, '.gitscribe/trash');
       if (old.kind === 'media') {
         const trash = await projectPath(root, `.gitscribe/cache/trash/${id}-${path.basename(file)}`);
@@ -249,6 +298,10 @@ export async function cardAction(store: StoryStore, chatId: string, messageId: s
         await projectPath(root, path.posix.join(path.posix.dirname(change.path), FOLDER_META));
         await trashNode(root, change.path);
       }
+    } else if (undo.kind === 'paths') {
+      const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
+      if (accept || meta.id !== undo.docId || meta.status === 'Locked' || !samePaths(pathsOf(meta), undo.after)) throw new Error(edited);
+      await atomicWrite(file, serializeDoc({ ...meta, choices: undo.before.choices, ending: undo.before.ending || undefined }, body));
     } else {
       const raw = await fs.readFile(file, 'utf8');
       const { meta, body } = parseDoc(raw);

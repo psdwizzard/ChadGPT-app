@@ -11,9 +11,10 @@ import { parseDialogue, type Stmt } from './dialogue/parse';
 import { toInk, toJSON, toYarn } from './dialogue/export';
 import { parseStrings, stringsToCSV, stringsToJSON } from './strings';
 import { resolveFromDocPosix } from './pathsPosix';
+import { adventureMap, inBook, isFrontMatter, numberedPages, playAnchor } from './adventure';
 import type { BinderNode, Doc } from './types';
 
-export type CompileFormat = 'markdown' | 'html' | 'docx' | 'pdf' | 'wiki' | 'gamedata';
+export type CompileFormat = 'markdown' | 'html' | 'docx' | 'pdf' | 'wiki' | 'gamedata' | 'adventure';
 export type CompileOptions = {
   format: CompileFormat;
   /** Top-level binder folders to include, e.g. ["Narrative", "Characters"]. */
@@ -235,8 +236,22 @@ code{font:.85em ui-monospace,Menlo,Consolas,monospace}
 a{color:var(--accent)}
 nav.toc{border:1px solid var(--rule);border-radius:10px;padding:14px 20px;margin-bottom:40px;font-family:-apple-system,'Segoe UI',sans-serif;font-size:14px}
 nav.toc ol{margin:6px 0;padding-left:20px}
-@media print{body{font-size:12pt}main{max-width:none;padding:0}.page-break{break-before:page}.title-page{min-height:90vh;border:0}nav.toc{break-after:page}img{max-height:60vh}}
+@media print{body{font-size:12pt}main{max-width:none;padding:0}.page-break{break-before:page}.title-page{min-height:90vh;border:0}nav.toc{break-after:page}.passage{break-inside:avoid}img{max-height:60vh}}
 `;
+
+/** Markdown to HTML with the images inside, so the file works anywhere. */
+async function selfContained(root: string, marked: Marked, d: Doc, source: string) {
+  const imgs: [string, string][] = [];
+  const md = source.replace(IMG, (m, a, src, b) => {
+    if (EXTERNAL.test(src)) return m;
+    const key = `gsimg${imgs.length}`;
+    imgs.push([key, resolveFromDocPosix(d.path, src)]);
+    return a + key + b;
+  });
+  let html = await marked.parse(md);
+  for (const [key, rel] of imgs) html = html.replace(`src="${key}"`, `src="${(await dataUri(root, rel)) ?? ''}"`);
+  return html;
+}
 
 export async function buildHtml(root: string, items: Item[], opts: CompileOptions, projectTitle: string): Promise<string> {
   const docs = items.filter((i): i is Extract<Item, { kind: 'doc' }> => i.kind === 'doc').map((i) => i.doc);
@@ -257,22 +272,65 @@ export async function buildHtml(root: string, items: Item[], opts: CompileOption
       continue;
     }
     const d = it.doc;
-    let md = resolveWikiLinks(bodyMarkdown(d), index, (t) => (included.has(t.path) ? `#${anchor(t as Doc)}` : null));
-    const imgs: [string, string][] = [];
-    md = md.replace(IMG, (m, a, src, b) => {
-      if (EXTERNAL.test(src)) return m;
-      const key = `gsimg${imgs.length}`;
-      imgs.push([key, resolveFromDocPosix(d.path, src)]);
-      return a + key + b;
-    });
-    let html = await marked.parse(md);
-    for (const [key, rel] of imgs) html = html.replace(`src="${key}"`, `src="${(await dataUri(root, rel)) ?? ''}"`);
+    const html = await selfContained(root, marked, d, resolveWikiLinks(bodyMarkdown(d), index, (t) => (included.has(t.path) ? `#${anchor(t as Doc)}` : null)));
     parts.push(
-      `<section class="doc" id="${anchor(d)}"><h${h}>${esc(d.meta.title)}</h${h}>${opts.synopsis && d.meta.synopsis ? `<p class="synopsis">${esc(String(d.meta.synopsis))}</p>` : ''}${html}</section>`,
+      `<section class="doc${d.meta.passage === true ? ' passage' : ''}" id="${anchor(d)}"><h${h}>${esc(d.meta.title)}</h${h}>${opts.synopsis && d.meta.synopsis ? `<p class="synopsis">${esc(String(d.meta.synopsis))}</p>` : ''}${html}</section>`,
     );
   }
   const tocHtml = toc.length > 1 ? `<nav class="toc"><b>Contents</b><ol>${toc.join('')}</ol></nav>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(projectTitle)}</title><style>${BOOK_CSS}</style></head><body><main>${titleHtml}${tocHtml}${parts.join('\n')}</main></body></html>`;
+}
+
+// ---------- adventure books ----------
+
+const docsOf = (items: Item[]) => items.flatMap((it) => it.kind === 'doc' ? [it.doc] : []);
+const plainLinks = (md: string) => md.replace(WIKI_LINK, (_m, target: string, label?: string) => (label ?? target).trim());
+
+/** For paper: the book becomes numbered passages that say where to turn. Page titles are the writer's own notes and are left out. */
+export function printedAdventure(items: Item[]): Item[] {
+  const { front, pages } = numberedPages(docsOf(items));
+  const book: Item[] = front.map((doc) => ({ kind: 'doc', doc, depth: 1 }));
+  for (const { number, doc, choices } of pages) {
+    const lines = choices.map((c) => `${c.text.replace(/[\\`*_[\]<>]/g, '\\$&').replace(/[.:…]+$/, '')}: **${c.number ? `turn to ${c.number}` : 'not written yet'}**`);
+    const body = plainLinks(bodyMarkdown(doc));
+    if (doc.meta.ending === true && !/the end\W*$/i.test(body)) lines.push('**The End**');
+    book.push({ kind: 'doc', depth: 1, doc: { ...doc, meta: { ...doc.meta, type: 'text', title: String(number), synopsis: undefined, passage: true }, body: [body, ...lines].join('\n\n') } });
+  }
+  return [...book, ...items.filter((it) => it.kind === 'folder' ? !/^Manuscript(\/|$)/.test(it.path) : !inBook(it.doc))];
+}
+
+const PLAY_CSS = `
+main{min-height:100vh;padding-bottom:64px}
+section{display:none}
+section:target,.first{display:block}
+section:target~.first{display:none}
+.first>h1{font:700 42px/1.15 'Iowan Old Style',Palatino,Georgia,serif;text-align:center;margin:0 0 40px}
+.choices{margin-top:44px;display:grid;gap:10px}
+.choices a{display:block;padding:14px 18px;border:1px solid var(--accent);border-radius:10px;text-decoration:none;color:var(--text)}
+.choices a:hover,.choices a:focus-visible{background:var(--accent);color:var(--bg)}
+.choices .soon{padding:14px 18px;border:1px dashed var(--rule);border-radius:10px;color:var(--muted)}
+.end{text-align:center;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:44px}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1b18;--text:#ece7dc;--muted:#a49d90;--accent:#d9a441;--rule:#3a3731}}
+`;
+
+/** The book as one web page to read by clicking. Only links and CSS, so it opens anywhere, even without the internet. */
+export async function buildAdventure(root: string, items: Item[], projectTitle: string): Promise<string> {
+  const docs = docsOf(items).filter(inBook);
+  const byId = new Map(docs.map((d) => [d.meta.id, d]));
+  const { pages } = adventureMap(docs);
+  if (!pages.length) throw new Error('Write the first page, then try again.');
+  const marked = new Marked({ gfm: true, breaks: false });
+  const render = (d: Doc) => selfContained(root, marked, d, plainLinks(bodyMarkdown(d)));
+  const sections = await Promise.all(pages.map(async (page, i) => {
+    const choices = page.choices.map(({ text, to }) => to ? `<a href="#${playAnchor(to)}">${esc(text || 'Go on')}</a>` : `<div class="soon">${esc(text || 'Go on')} (not written yet)</div>`);
+    const over = `<a href="#${playAnchor(pages[0].id)}">Start over</a>`;
+    const next = choices.length ? choices.join('') : i ? over : '';
+    const opening = i ? '' : `<h1>${esc(projectTitle)}</h1>${(await Promise.all(docs.filter((d) => isFrontMatter(d.meta.title)).map(render))).join('')}`;
+    return `<section id="${playAnchor(page.id)}"${i ? '' : ' class="first"'}>${opening}${await render(byId.get(page.id)!)}${page.ending ? '<p class="end">The End</p>' : ''}${next && `<nav class="choices">${next}</nav>`}</section>`;
+  }));
+  // The first page comes last: CSS can then hide it whenever another page before it is showing.
+  const [first, ...rest] = sections;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(projectTitle)}</title><style>${BOOK_CSS}${PLAY_CSS}</style></head><body><main>${rest.join('\n')}${first}</main></body></html>`;
 }
 
 // ---------- Lore Wiki (static, opens from file://) ----------

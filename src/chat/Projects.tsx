@@ -6,6 +6,7 @@ import { Popup } from '../app/NewMenu';
 import { ask } from '../app/Prompt';
 import { useStore } from '../app/store';
 import { Icon } from './Icon';
+import { useAdventure } from './Adventure';
 import { connectBackup, openProject } from './openProject';
 import { report, type Session } from './session';
 
@@ -23,6 +24,7 @@ export function Projects({ session, archived, close, onChatMenu }: {
   const [all, setAll] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<{ item: ProjectSummary; x: number; y: number }>();
   const { name } = project.settings;
+  const adventure = useAdventure();
   useEffect(() => {
     let active = true;
     void api.projects().then((list) => { if (active) setProjects(list); }, report);
@@ -78,6 +80,7 @@ export function Projects({ session, archived, close, onChatMenu }: {
     {menu && <Popup x={menu.x} y={menu.y} onClose={() => setMenu(undefined)}>
       {menu.item.root === project.root ? <>
         <button onClick={() => void rename()}>Rename</button>
+        <button onClick={() => { setMenu(undefined); void useStore.getState().saveSettings({ adventure: !adventure }); }}>{adventure ? 'Make it a regular book' : 'Make it an adventure book'}</button>
         {!project.remote && <button onClick={() => {
           setMenu(undefined);
           void api.githubStatus().then(async ({ signedIn }) => {

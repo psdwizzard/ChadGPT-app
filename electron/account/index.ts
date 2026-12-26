@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AccountApi, Module, ModuleContext } from '../../core/contract';
 import { commitAll } from '../../core/git';
-import { createProject, readDoc, renameNode, saveDoc } from '../../core/project';
+import { createProject, readDoc, renameNode, saveDoc, writeSettings } from '../../core/project';
 import { github } from './github';
 
 type Options = {
@@ -37,15 +37,16 @@ export function createAccountModule(ctx: ModuleContext, options: Options): Modul
       ...accounts,
       async getPrefs() { return ctx.prefs.get(); },
       async setPrefs(patch) { return ctx.prefs.set(patch); },
-      async createStory(name) {
+      async createStory(name, adventure) {
         const title = name.trim();
         if (!title) throw new Error('Give your story a title. You can change it later.');
         let root: string;
         try {
           root = await newFolder(path.join(documents, 'ChadGPT'), title);
-          await createProject(root, title);
+          const settings = await createProject(root, title);
+          if (adventure) await writeSettings(root, { ...settings, adventure });
           // Replace GitScribe’s game tutorial before opening this new project in the editor.
-          const chapter = await renameNode(root, 'Manuscript/start-here.md', 'Chapter 1');
+          const chapter = await renameNode(root, 'Manuscript/start-here.md', adventure ? 'The beginning' : 'Chapter 1');
           await saveDoc(root, { ...await readDoc(root, chapter), body: '' });
           await fs.writeFile(path.join(root, 'README.md'), `# ${title}\n\nA story written with ChadGPT.\n`);
           await ctx.gitLocked(() => commitAll(root, { name: 'ChadGPT', email: 'writer@chadgpt.local' }, 'Started story'));

@@ -8,6 +8,7 @@ type Progress = {
   brain?: BrainId;
   backup?: boolean;
   title?: string;
+  adventure?: boolean;
   root?: string;
   backupName?: string;
   remote?: string;

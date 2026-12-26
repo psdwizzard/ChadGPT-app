@@ -28,6 +28,8 @@ export type BinderNode = {
   status?: string;
   label?: string;
   synopsis?: string;
+  /** This page has choices the reader can make. */
+  branches?: boolean;
   children?: BinderNode[];
 };
 
@@ -42,6 +44,8 @@ export type ProjectSettings = {
   collections?: { name: string; query: string }[];
   /** Word goals. `session` = words per writing session, `project` = whole manuscript. */
   targets?: { session?: number; project?: number };
+  /** The reader chooses what happens next. See core/adventure.ts. */
+  adventure?: boolean;
 };
 
 export type SyncTarget = { branch: string; folder: string; pullRequest: boolean };

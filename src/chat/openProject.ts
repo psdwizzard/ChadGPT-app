@@ -43,11 +43,13 @@ export async function connectBackup(name: string) {
 }
 
 export async function newProject(session?: Session) {
-  const name = (await ask('Name your project', '', { placeholder: 'My novel', okLabel: 'Create project' }))?.trim();
+  let adventure = false;
+  const name = (await ask('Name your project', '', { placeholder: 'My novel', okLabel: 'Create project',
+    check: { label: 'Adventure book: the reader chooses what happens next', onChange: (on) => { adventure = on; } } }))?.trim();
   if (!name) return;
   try {
     if (!(await leave(session))) return;
-    const { root } = await api.createStory(name);
+    const { root } = await api.createStory(name, adventure);
     useStore.getState().set({ pendingChat: 'new' });
     await useStore.getState().setProject(await api.projectInfo());
     useStore.getState().set({ app: await api.appState(), storyLocked: false });

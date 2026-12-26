@@ -1,6 +1,6 @@
 import type { BrainRunner, BrainTurn, ChatInfo, ChatMessage, StoryChange, ToolCallContext, ToolSource } from '../../core/contract';
 import { rememberAsset } from './changes';
-import { instructions, loadMemory, question, saveMemory, sinceLastReply } from './memory';
+import { instructions, loadMemory, question, saveMemory, sinceLastReply, storyBrief } from './memory';
 import { mergeChanges, type Organizer } from './organizer';
 import { StoryServer } from './server';
 import { messageFor, StoryStore } from './storage';
@@ -50,7 +50,7 @@ export async function runTurn(store: StoryStore, server: StoryServer, organizer:
     const restart = `Previous memory:\n${memory.summary || '(none)'}\nRecent messages (older ones available via search_chats):\n${memory.recent}\n\n`;
     let needsMemory = false;
 
-    const brief = (await store.index.refresh()).brief();
+    const brief = await storyBrief(store);
     const standing = `${instructions}\nCurrent chat: ${chat.id}. Story brief (partial):\n${brief}`;
 
     async function run(saving: boolean) {

@@ -53,6 +53,7 @@ export async function readSettings(root: string): Promise<ProjectSettings> {
     remote: raw.remote,
     collections: raw.collections ?? [],
     targets: raw.targets ?? {},
+    adventure: typeof raw.adventure === 'boolean' ? raw.adventure : undefined,
   };
 }
 
@@ -156,6 +157,7 @@ export async function readBinder(root: string, rel = ''): Promise<BinderNode> {
         status: meta.status as string | undefined,
         label: meta.label as string | undefined,
         synopsis: meta.synopsis as string | undefined,
+        ...(Array.isArray(meta.choices) && meta.choices.length > 0 && { branches: true }),
       });
     }
   }

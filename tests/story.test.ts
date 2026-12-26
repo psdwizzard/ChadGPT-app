@@ -406,6 +406,54 @@ it('restores a deletion in place and undoes a new document without touching anot
   await expect(readDoc(root, note.path)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('lets Chad write and connect an adventure, tells both agents its shape, and undoes choices one page at a time', async () => {
+  const { id } = await app.api.createChat();
+  const start = await createDoc(root, 'Manuscript', 'scene', 'Cave mouth');
+  await saveDoc(root, { ...start, body: 'You stand at the cave.' });
+  await fs.unlink(path.join(root, 'Manuscript/start-here.md'));
+  let dark = '', out = '';
+  run = async function* (turn) {
+    expect(turn.instructions).not.toContain('This is an ADVENTURE BOOK');
+    const c = await client(turn);
+    dark = (await tool(c, 'create_document', { title: 'The dark', type: 'scene', text: 'It is dark.' })).path;
+    out = (await tool(c, 'create_document', { title: 'Home', type: 'scene', text: 'You go home.' })).path;
+    const pages = [
+      { path: start.path, choices: [{ text: 'Go in', to: dark }, { text: 'Go home', to: out }] },
+      { path: dark, choices: [{ text: 'Shout' }] },
+      { path: out, choices: [], ending: true },
+    ];
+    expect((await tool(c, 'set_choices', { pages })).map((r: { status: string }) => r.status)).toEqual(['saved', 'saved', 'saved']);
+    expect((await tool(c, 'set_choices', { pages }))[0].status).toBe('already set');
+    await tool(c, 'set_choices', { pages: [{ path: 'Characters/none.md', choices: [] }] }, /not found/);
+    const map = await tool(c, 'adventure_map', {});
+    expect(map).toMatchObject({ totalPages: 3, endings: 1, start: start.path, unfinished: [{ path: dark }] });
+    expect(map.pages[0].choices).toEqual([{ text: 'Go in', to: dark }, { text: 'Go home', to: out }]);
+    await c.close();
+    yield { type: 'done' };
+  };
+  const { reply } = await send(id, 'Write a branching cave story.');
+  await settled();
+  const cards = reply.changes!;
+  expect(cards.map((c) => c.summary)).toEqual(['Created The dark', 'Created Home', 'Set 2 choices', 'Set 1 choice', 'Marked as an ending']);
+  run = async function* (turn) { expect(turn.instructions).toContain('ADVENTURE BOOK: the reader chooses what happens next. 3 pages, 1 endings, 1 things unfinished'); yield { type: 'done' }; };
+  await send(id, 'What is left to do in this book?');
+  await settled();
+  expect(filed.at(-1)!.instructions).toContain('ADVENTURE BOOK');
+  // Words typed since do not get in the way of undoing the choices, and stay.
+  const typed = await readDoc(root, start.path);
+  await saveDoc(root, { ...typed, body: 'You stand at the wet cave.' });
+  await app.api.undoChange(id, reply.id, cards[2].id);
+  expect((await readDoc(root, start.path)).body.trim()).toBe('You stand at the wet cave.');
+  expect((await readDoc(root, start.path)).meta.choices).toBeUndefined();
+  // A page Chad made can still be taken back after it was connected.
+  await app.api.undoChange(id, reply.id, cards[0].id);
+  await expect(readDoc(root, dark)).rejects.toMatchObject({ code: 'ENOENT' });
+  // Choices the writer has changed are the writer's.
+  const home = await readDoc(root, out);
+  await saveDoc(root, { ...home, meta: { ...home.meta, ending: undefined, choices: [{ text: 'Wake up' }] } });
+  await expect(app.api.undoChange(id, reply.id, cards[4].id)).rejects.toThrow(/changed/);
+});
+
 it('accepts a picture, keeps its file, and can still undo it afterwards', async () => {
   const picture: ToolSource = { async tools() {
     return [{ name: 'draw', description: 'Draw', inputSchema: { type: 'object' }, async call(_args, turn) {

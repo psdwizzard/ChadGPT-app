@@ -13,6 +13,8 @@ technical: every visible word is short and plain.
   pages in the background and files them (Ted's motivation goes on Ted's sheet). Neither has the other's tools. Both use the
   chat's model unless `prefs.organizer` is set. What the writer states is
   `canon`; what Chad infers is `idea` until accepted. Facts can carry "as of" a chapter.
+- An adventure book is an ordinary one whose pages carry `choices: [{ text, to: <page id> }]` or `ending: true` in their front
+  matter (`core/adventure.ts`). `adventure` in `gitscribe.json` turns it on or off; unset, having choices turns it on.
 - Every change Chad makes shows as a card with Undo.
 - The brain never touches files directly. It runs read-only, with no shell, and its only MCP server
   is ours. So there are no permission prompts to show.

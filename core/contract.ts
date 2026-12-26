@@ -240,7 +240,7 @@ export interface AccountApi {
   getPrefs(): Promise<ChadPrefs>;
   setPrefs(patch: Partial<ChadPrefs>): Promise<ChadPrefs>;
   /** Creates a story in Documents/ChadGPT without asking for a folder, and opens it. */
-  createStory(name: string): Promise<{ root: string }>;
+  createStory(name: string, adventure?: boolean): Promise<{ root: string }>;
 }
 
 export interface ClipperApi {

@@ -15,6 +15,8 @@ You need a ChatGPT or Claude account. ChadGPT walks you through signing in.
 - **Two agents.** Chad talks and writes the book. An organizer reads along in the background and files your people, places,
   objects and events.
 - **Remembers everything.** Every message is kept, and Chad can look up any detail from any chapter.
+- **Adventure books.** Give any page choices and the reader decides what happens next. See every path on a map, play it, then
+  share it as a web page or a numbered book to print.
 - **Undo.** Every change Chad makes has an Undo button.
 - **Reads aloud.** The voices run on your computer, with no account and no internet.
 - **Pictures, video and sound** through [fal](https://fal.ai), if you connect it. It asks before spending.

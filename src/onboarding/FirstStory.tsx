@@ -2,13 +2,13 @@ import { api } from '../app/api';
 import type { Setup } from './progress';
 
 export function FirstStory({ progress, run, save, busy, finish }: Setup) {
-  const { root, title = '', backup, remote } = progress;
+  const { root, title = '', adventure = false, backup, remote } = progress;
   const backupName = progress.backupName ?? (title.trim().replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'my-story');
 
   function create() {
     void run(root ? 'Backing up your story…' : 'Creating your story…', async () => {
       if (!root) {
-        const story = await api.createStory(title.trim());
+        const story = await api.createStory(title.trim(), adventure);
         // Checkpoint each side effect so a retry never makes a second book or backup.
         save({ root: story.root });
       } else {
@@ -33,6 +33,7 @@ export function FirstStory({ progress, run, save, busy, finish }: Setup) {
       <input value={title} disabled={!!root || !!busy} maxLength={100} required placeholder="Working title"
         onChange={event => save({ title: event.target.value })} />
     </label>
+    <label className="setup-check"><input type="checkbox" checked={adventure} disabled={!!root || !!busy} onChange={event => save({ adventure: event.target.checked })} />Adventure book: the reader chooses what happens next</label>
     {backup && <label className="setup-field">Private backup name on GitHub
       <input value={backupName} disabled={!!remote || !!busy} maxLength={100} required onChange={event => save({ backupName: event.target.value })} />
     </label>}

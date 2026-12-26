@@ -120,3 +120,35 @@ it('lets the writer change accounts later and shows the clipper pairing code', a
 it('ran without errors in the page', () => {
   expect(errors).toEqual([]);
 });
+
+it('writes an adventure by hand and plays it, with every choice leading where it says', async () => {
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await page.locator('.modal input.field').fill('The Cave');
+  await page.getByLabel(/Adventure book/).check();
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await page.getByRole('region', { name: 'The Cave' }).waitFor();
+  await page.locator('.choices').waitFor();
+  await page.locator('.book-pane .ProseMirror').click();
+  await page.keyboard.type('Something in the cave is humming.');
+  // Typing starts at once: the first letters must land in the new choice.
+  await page.getByRole('button', { name: 'Add a choice' }).click();
+  await page.keyboard.type('Run home');
+  await page.getByLabel('Where choice 1 leads').selectOption('new');
+  await page.getByTitle('Open Run home').click();
+  await page.getByLabel('The story ends here').check();
+  await page.locator('.book-pane .ProseMirror').click();
+  await page.keyboard.type('It was a good day.');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const book = page.frameLocator('iframe[title="Your adventure"]');
+  await book.getByRole('link', { name: 'Run home' }).click();
+  await book.getByText('It was a good day.').waitFor();
+  expect(await book.getByText('Something in the cave').isVisible()).toBe(false);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await book.getByText('Something in the cave').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Map/ }).click();
+  await page.locator('.map-page.ending').waitFor();
+  expect(await page.getByLabel('To finish').count()).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});

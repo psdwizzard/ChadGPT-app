@@ -2,10 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 
-type Req = { title: string; value: string; placeholder?: string; okLabel?: string; resolve: (v: string | null) => void };
+/** An extra yes or no under the text field. It starts off. */
+type Check = { label: string; onChange: (on: boolean) => void };
+type Req = { title: string; value: string; placeholder?: string; okLabel?: string; check?: Check; resolve: (v: string | null) => void };
 const usePrompt = create<{ req: Req | null }>(() => ({ req: null }));
 
-export function ask(title: string, value = '', opts: { placeholder?: string; okLabel?: string } = {}): Promise<string | null> {
+export function ask(title: string, value = '', opts: { placeholder?: string; okLabel?: string; check?: Check } = {}): Promise<string | null> {
   return new Promise((resolve) => usePrompt.setState({ req: { title, value, ...opts, resolve } }));
 }
 
@@ -37,6 +39,7 @@ export function PromptDialog() {
         <div className="body">
           <label className="label">{req.title}</label>
           <input ref={input} className="field" autoFocus value={value} placeholder={req.placeholder} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && done(null)} />
+          {req.check && <label className="check prompt-check"><input type="checkbox" onChange={(e) => req.check!.onChange(e.target.checked)} />{req.check.label}</label>}
         </div>
         <footer>
           <button type="button" className="btn ghost" onClick={() => done(null)}>

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { atomicWrite, readDoc, saveDoc } from '../../core/project';
 import type { BrainTurn, ChatMessage, FilingStatus, StoryChange, ToolCallContext } from '../../core/contract';
 import type { Doc } from '../../core/types';
-import { organizerInstructions } from './memory';
+import { organizerInstructions, storyBrief } from './memory';
 import type { StoryServer } from './server';
 import { messageFor, optional, projectPath, type StoryStore } from './storage';
 import { organizerTools } from './tools';
@@ -195,7 +195,7 @@ export class Organizer {
         signal.throwIfAborted();
         current = this.state!.jobs[0];
         const { brain, model, effort } = await this.model(current.chatId);
-        const instructions = `${organizerInstructions}\nStory brief (partial):\n${(await store.index.refresh()).brief()}`;
+        const instructions = `${organizerInstructions}\nStory brief (partial):\n${await storyBrief(store)}`;
         const grant = await server.grant(call, organizerTools(store, this, (origin) => { current = origin; }), [], () => store.ctx.root() === store.root);
         let full = false;
         try {

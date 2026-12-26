@@ -12,6 +12,8 @@ import { useMarkdownEditor } from '../app/useMarkdownEditor';
 import { Icon } from './Icon';
 import { report, type Session, type Thread } from './session';
 import { ReadingBar, ReadPassage } from './Playback';
+import { AdventureBar, Choices, useAdventure } from './Adventure';
+import { isFrontMatter } from '../../core/adventure';
 
 const sections = {
   Book: { label: 'chapter', type: 'text' }, People: { label: 'person', type: 'character' },
@@ -50,12 +52,21 @@ export function Book({ session }: { session: Session }) {
   const tab = empty ?? selected ?? 'Book';
   const list = pages[tab];
   const index = list.findIndex((p) => p.path === path);
-  const { type, label } = sections[tab];
+  const adventure = useAdventure() && tab === 'Book';
+  const { type } = sections[tab];
+  const label = adventure ? 'page' : sections[tab].label;
   const select = useStore((s) => s.select);
   useEffect(() => { setEmpty(undefined); }, [path]);
   useEffect(() => {
     if (index < 0 && list.length) void select(list[0].path, 'doc');
   }, [index, list, select]);
+
+  function caption() {
+    if (tab !== 'Book') return tab;
+    if (isFrontMatter(list[index].title)) return '';
+    const number = list.slice(0, index + 1).filter((p) => !isFrontMatter(p.title)).length;
+    return adventure ? (number === 1 ? 'The first page' : 'Page') : `Chapter ${number}`;
+  }
 
   async function add() {
     const title = (await ask(`New ${label}`, '', { placeholder: 'Title', okLabel: 'Create' }))?.trim();
@@ -79,6 +90,7 @@ export function Book({ session }: { session: Session }) {
         <button className="icon-btn" title={`New ${label}`} onClick={add}><Icon name="plus" /></button>
         <button className="icon-btn narrow-only" title="Back to chat" onClick={() => session.use.setState({ showBook: false })}><Icon name="close" /></button>
       </nav>
+      {adventure && <AdventureBar />}
       {index >= 0 ? <>
         <div className="page-nav">
           <button className="icon-btn" title={`Previous ${label}`} disabled={!index} onClick={() => void select(list[index - 1].path, 'doc')}><Icon name="left" /></button>
@@ -89,7 +101,7 @@ export function Book({ session }: { session: Session }) {
           </label>
           <button className="icon-btn" title={`Next ${label}`} disabled={index === list.length - 1} onClick={() => void select(list[index + 1].path, 'doc')}><Icon name="right" /></button>
         </div>
-        <BookPage key={path} caption={tab !== 'Book' ? tab : /^(title page|front matter)$/i.test(list[index].title) ? '' : `Chapter ${list.slice(0, index + 1).filter((p) => !/^(title page|front matter)$/i.test(p.title)).length}`} thread={thread} session={session} />
+        <BookPage key={path} adventure={adventure} caption={caption()} thread={thread} session={session} />
       </> : <div className="blank-book">
         <Icon name="book" size={32} />
         <button className="btn" onClick={add}>New {label}</button>
@@ -98,7 +110,7 @@ export function Book({ session }: { session: Session }) {
   );
 }
 
-function BookPage({ caption, thread, session }: { caption: string; thread?: Thread; session: Session }) {
+function BookPage({ caption, adventure, thread, session }: { caption: string; adventure: boolean; thread?: Thread; session: Session }) {
   const doc = useStore((s) => s.doc)!;
   const version = useStore((s) => s.docVersion);
   const locked = doc.meta.status === 'Locked';
@@ -112,11 +124,12 @@ function BookPage({ caption, thread, session }: { caption: string; thread?: Thre
   }, [editor, locked, storyLocked]);
   return <>
     <DropZone editor={editor} docPath={doc.path}>
-      <div className="page">
+      <div className={`page${adventure ? ' adventure' : ''}`}>
         <div className="page-label">{caption}</div>
         <TitleInput />
         <div className="page-rule" />
         <EditorContent editor={editor} />
+        {adventure && !isFrontMatter(doc.meta.title) && <Choices doc={doc} locked={locked || storyLocked} />}
         {editor && !storyLocked && <Selection editor={editor} doc={doc} thread={thread} session={session} />}
       </div>
     </DropZone>

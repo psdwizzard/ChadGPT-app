@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { adventureMap } from '../../core/adventure';
 import type { BrainTool, ToolCallContext } from '../../core/contract';
 import { DOC_TYPES } from '../../core/doctypes';
 import { section } from '../../core/story';
-import { create, edit } from './changes';
+import { connect, create, edit } from './changes';
 import { buildSheets, importText, readSource } from './importer';
 import type { Organizer, Origin } from './organizer';
 import type { StoryStore } from './storage';
@@ -65,6 +66,17 @@ function readingTools(store: StoryStore): BrainTool[] {
           return { ...m, text: m.text.slice(start, end), nextOffset: end < m.text.length ? end : undefined };
         });
       }),
+    tool('adventure_map', 'For an adventure book, where the reader chooses: every page with its choices and where they lead, how many choices it is from the start, endings, and what is unfinished. Page 60 at a time.',
+      { offset }, async p => {
+        const { pages, problems, endings } = adventureMap((await index.refresh()).all());
+        const paths = new Map(pages.map(page => [page.id, page.path]));
+        const from = p.offset ?? 0;
+        return { totalPages: pages.length, endings, start: pages[0]?.path,
+          pages: pages.slice(from, from + 60).map(page => ({ path: page.path, title: page.title, stepsFromStart: page.steps ?? 'no path leads here',
+            ...(page.ending && { ending: true }), choices: page.choices.map(c => ({ text: c.text, to: c.to ? paths.get(c.to) : 'no page yet' })) })),
+          unfinished: problems.slice(0, 60).map(({ path, text }) => ({ path, text })), totalUnfinished: problems.length,
+          nextOffset: from + 60 < pages.length ? from + 60 : undefined };
+      }),
     tool('read_source', 'Read a long attachment or pasted message. Page with nextOffset. The beginning is enough to tell what it is.',
       { source, offset, length: z.number().int().min(1).max(24000).optional() }, async (p, call) => {
         const text = await readSource(store, call.chatId, p.source);
@@ -93,6 +105,10 @@ export function writerTools(store: StoryStore, organizer: Organizer): BrainTool[
     tool('create_document', 'Create a page of writing or planning after checking the outline: scene for a chapter, arc or beat for structure, note for ideas. Supply text for the body. People, places and other sheets are the organizer’s job.',
       { title: oneLine, type: z.enum(DOC_TYPES.map(d => d.id).filter(id => !SHEETS.includes(id as never)) as [string, ...string[]]), folder, text: prose.optional(), synopsis: oneLine.optional() },
       (p, call) => create(store, call, p)),
+    tool('set_choices', 'For an adventure book: set what the reader can choose at the bottom of a page, and where each choice leads. Replaces all choices on that page, so include the ones to keep. to is the path of an existing page: create the pages first, then connect them all in one call. Leave to out only when that page is not written yet. Set ending on a page where the story ends, with no choices.',
+      { pages: z.array(z.strictObject({ path, ending: z.boolean().optional(),
+        choices: z.array(z.strictObject({ text: oneLine.describe('What the reader decides, e.g. Follow the light'), to: path.optional() })).max(12) })).min(1).max(40) },
+      (p, call) => connect(store, call, p.pages)),
     tool('write_prose', 'Append prose as a new paragraph, or write an empty document. Replacing a whole nonempty document requires its exact current Markdown as expected and the writer’s permission. Prefer replace_passage for local edits.',
       { path, mode: z.enum(['append', 'replace']), text: prose.min(1), expected: prose.optional(), summary },
       (p, call) => edit(store, call, { kind: 'write', ...p })),

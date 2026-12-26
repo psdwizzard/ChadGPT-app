@@ -128,7 +128,7 @@ it('resumes after setup, saves voice selection and retries only the failed first
   await restart();
   invoke.mockResolvedValueOnce({ root: '/books/Fog', remote: 'https://github.com/writer/Fog.git' }).mockResolvedValueOnce({ ok: true });
   await click('Retry backup');
-  expect(invoke.mock.calls.filter(([method]) => method === 'createStory')).toEqual([['createStory', 'Fog']]);
+  expect(invoke.mock.calls.filter(([method]) => method === 'createStory')).toEqual([['createStory', 'Fog', false]]);
   expect(invoke.mock.calls.filter(([method]) => method === 'createStoryRepo')).toEqual([['createStoryRepo', 'Fog']]);
   expect(done).toHaveBeenCalledOnce();
 });

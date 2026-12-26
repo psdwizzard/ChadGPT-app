@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import * as P from '../core/project';
 import * as G from '../core/git';
 import * as S from '../core/sync';
+import { isAdventure } from '../core/adventure';
 import { listProjects } from '../core/story/projects';
 import { importImage } from '../core/images';
 import { parseDoc } from '../core/doc';
@@ -254,11 +255,18 @@ export const handlers = {
     }
     return out;
   },
+  /** The adventure as its readers will get it, for playing inside the app. */
+  async playAdventure() {
+    const r = need();
+    return K.buildAdventure(r, await K.collect(r, ['Manuscript']), await K.projectTitle(r));
+  },
   // ---- compile
   async compile(opts: K.CompileOptions) {
     const r = need();
     const title = await K.projectTitle(r);
-    const items = await K.collect(r, opts.folders);
+    const chosen = await K.collect(r, opts.folders);
+    const branching = isAdventure(await P.readSettings(r), chosen.flatMap((i) => i.kind === 'doc' ? [i.doc] : []));
+    const items = branching && ['markdown', 'html', 'docx', 'pdf'].includes(opts.format) ? K.printedAdventure(chosen) : chosen;
     const docCount = items.filter((i) => i.kind === 'doc').length;
     if (!docCount) throw new Error('Nothing to compile: the chosen folders have no documents.');
     const slug = slugify(title);
@@ -306,6 +314,12 @@ export const handlers = {
         if (!dir) return null;
         await writeAll(dir, (await K.buildGameData(items, title)).files);
         return { path: dir, docs: docCount };
+      }
+      case 'adventure': {
+        const file = await pickFile('html', 'Web page');
+        if (!file) return null;
+        await fs.writeFile(file, await K.buildAdventure(r, items, title));
+        return { path: file, docs: docCount };
       }
       case 'html': {
         const file = await pickFile('html', 'Web page');
