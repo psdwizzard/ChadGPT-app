@@ -52,9 +52,9 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
     async resumeFiling() { return filing().resume(); },
     async createChat(title) {
       const store = story();
-      const { brain, model } = ctx.prefs.get();
+      const { brain, model, effort } = ctx.prefs.get();
       const now = Date.now();
-      return store.write(() => store.saveInfo({ id: newId(), title: title?.trim() || 'New chat', brain, model, createdAt: now, updatedAt: now }));
+      return store.write(() => store.saveInfo({ id: newId(), title: title?.trim() || 'New chat', brain, model, effort, createdAt: now, updatedAt: now }));
     },
     async updateChat(id, patch) {
       const store = story();
@@ -65,8 +65,10 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
         if (patch.brain && chat.brain !== patch.brain) {
           chat.brain = patch.brain;
           delete chat.model;
+          delete chat.effort;
         }
         if ('model' in patch) chat.model = patch.model;
+        if ('effort' in patch) chat.effort = patch.effort;
         chat.updatedAt = Date.now();
         return store.saveInfo(chat);
       });

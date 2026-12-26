@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { BrainId, BrainModel, ChadPrefs } from '../../core/contract';
 import { api } from '../app/api';
+import { keptEffort, modelInUse, Thinking } from './Thinking';
 import { report, type Session } from './session';
 
 export function Filing({ session }: { session: Session }) {
@@ -33,13 +34,16 @@ export function OrganizerModel({ brains, onError }: { brains: BrainId[]; onError
   if (chosen === null) return null;
   const value = chosen ? JSON.stringify([chosen.brain, chosen.model ?? '']) : '';
   const known = !chosen || models.some((m) => m.brain === chosen.brain && m.id === chosen.model);
-  return <select className="field" aria-label="Organizer agent" value={value} onChange={(e) => {
-    const [brain, model] = e.target.value ? JSON.parse(e.target.value) as [BrainId, string] : [];
-    const organizer = brain && { brain, model: model || undefined };
+  const save = (organizer: ChadPrefs['organizer']) =>
     void api.setPrefs({ organizer }).then((prefs) => setChosen(prefs.organizer), (error: Error) => onError(error.message));
+  return <><select className="field" aria-label="Organizer agent" value={value} onChange={(e) => {
+    const [brain, model] = e.target.value ? JSON.parse(e.target.value) as [BrainId, string] : [];
+    const next = brain && { brain, model: model || undefined };
+    save(next && { ...next, effort: keptEffort(modelInUse(models, next), chosen?.effort) });
   }}>
     <option value="">Same as chat</option>
     {!known && <option value={value}>{chosen!.model ?? names[chosen!.brain]}</option>}
     {models.map((m) => <option key={`${m.brain}:${m.id}`} value={JSON.stringify([m.brain, m.id])}>{names[m.brain]}: {m.label}</option>)}
-  </select>;
+  </select>
+  {chosen && <Thinking className="field" model={modelInUse(models, chosen)} effort={chosen.effort} onChange={(effort) => save({ ...chosen, effort })} />}</>;
 }

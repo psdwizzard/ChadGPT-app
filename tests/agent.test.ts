@@ -53,7 +53,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
     if(!fs.existsSync('wait')) {change(true);notify('account/login/completed',{success:true,loginId:'login'});} return;
    case 'account/login/cancel':fs.writeFileSync('cancel',p.loginId);return process.exit(0);
    case 'account/logout':change(false);return reply({});
-   case 'model/list':return reply({data:[{displayName:'Writer',model:'writer'}, {model:'hidden',hidden:true}]});
+   case 'model/list':return reply({data:[{displayName:'Writer',model:'writer',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:['low','medium','ultra'].map(reasoningEffort=>({reasoningEffort}))}, {model:'hidden',hidden:true}]});
    case 'thread/resume':
    case 'thread/start':
     assert.equal(p.sandbox,'read-only');assert.equal(p.approvalPolicy,'never');assert.equal(p.config.features.shell_tool,false);
@@ -67,12 +67,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
    case 'turn/interrupt': assert.equal(p.turnId,turnId);fs.writeFileSync('interrupt',p.threadId);return process.exit(0);
    case 'turn/start':
     assert.deepEqual(p.environments,[]);assert.equal(p.threadId,threadId);prompt=p.input[0].text;
+    assert.equal(p.effort,prompt==='think'?'low':undefined);
     if(prompt==='image')assert.equal(p.input[1].type,'localImage');
     reply({turn:{id:turnId}});notify('error',{willRetry:true,error:{message:'network'}}); break;
    default:throw Error('unexpected request');
   }
  } else {
-  if(request?.subtype==='initialize')return send({type:'control_response',response:{request_id:'models',response:{models:[{value:'writer',displayName:'Writer'}]}}});
+  if(request?.subtype==='initialize')return send({type:'control_response',response:{request_id:'models',response:{models:[{value:'default',displayName:'Writer',supportedEffortLevels:['low','max']}]}}});
   assert(args.includes('--restricted') && args.includes('--strict-mcp-config') && args.includes('--include-partial-messages'));
   assert.equal(flag('--tools'),'WebSearch');assert.equal(flag('--permission-prompts'),'none');assert.equal(flag('--permission-mode'),'dontAsk');
   assert.equal(flag('--allowedTools'),'WebSearch,mcp__story__*');assert.equal(flag('--model'),'writer');
@@ -83,6 +84,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
   threadId=args.includes('--resume') ? flag('--resume') : 'new';
   if(threadId==='lost')return send({type:'result',subtype:'error_during_execution',errors:['No conversation found with session ID: lost']});
   prompt=message.content.at(-1).text;
+  assert.equal(args.includes('--effort') && flag('--effort'),prompt==='think'&&'low');
   if(prompt==='image')assert.equal(message.content[0].source.media_type,'image/png');
   send({type:'system',subtype:'init',session_id:threadId,tools:['WebSearch','mcp__story__file_fact'],mcp_servers:[{name:'story',status:'connected'}]});
  }
@@ -180,8 +182,14 @@ describe.each(['chatgpt', 'claude'] as const)('%s', brain => {
   it('uses the CLI for account state and model discovery', async () => {
     expect(await agent.api.signInBrain(brain)).toMatchObject({ signedIn: true, account: 'friend@example.org' });
     if (brain === 'chatgpt') expect(openExternal).toHaveBeenCalledWith('https://auth.openai.com/oauth/authorize');
-    expect(await agent.api.brainModels(brain)).toEqual([{ brain, id: 'writer', label: 'Writer' }]);
+    expect(await agent.api.brainModels(brain)).toEqual([brain === 'chatgpt'
+      ? { brain, id: 'writer', label: 'Writer', isDefault: true, efforts: ['low', 'medium'], defaultEffort: 'medium' }
+      : { brain, id: 'default', label: 'Writer', isDefault: true, efforts: ['low', 'max'] }]);
     expect(await agent.api.signOutBrain(brain)).toMatchObject({ signedIn: false });
+  });
+
+  it('passes the chosen thinking level', async () => {
+    expect((await collect({ ...turn(brain, 'think'), effort: 'low' })).at(-1)).toEqual({ type: 'done' });
   });
 
   it('streams split UTF-8, activity, compaction and current usage once; resumes with an image', async () => {

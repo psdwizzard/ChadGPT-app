@@ -194,12 +194,12 @@ export class Organizer {
       for (let left = await this.remaining(); left > 0;) {
         signal.throwIfAborted();
         current = this.state!.jobs[0];
-        const { brain, model } = await this.model(current.chatId);
+        const { brain, model, effort } = await this.model(current.chatId);
         const instructions = `${organizerInstructions}\nStory brief (partial):\n${(await store.index.refresh()).brief()}`;
         const grant = await server.grant(call, organizerTools(store, this, (origin) => { current = origin; }), [], () => store.ctx.root() === store.root);
         let full = false;
         try {
-          const turn: BrainTurn = { brain, model, threadId, instructions, images: [], mcp: grant.mcp, signal,
+          const turn: BrainTurn = { brain, model, effort, threadId, instructions, images: [], mcp: grant.mcp, signal,
             prompt: threadId ? 'There is more to file. Go on with next_part until it says finished.' : 'Call next_part and file what it gives you, until it says finished.' };
           for await (const event of deps.runner.run(turn)) {
             signal.throwIfAborted();

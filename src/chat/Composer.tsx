@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { BrainId, BrainModel, ChatInfo } from '../../core/contract';
+import type { BrainId, BrainModel, ChatInfo, Effort } from '../../core/contract';
 import { api } from '../app/api';
 import { countWords } from '../../core/doc';
 import { Icon } from './Icon';
 import { pastedFile } from './paste';
 import { report, type Session, type Thread } from './session';
+import { keptEffort, modelInUse, Thinking } from './Thinking';
 
 type Props = { session: Session; thread: Thread; chat: ChatInfo };
 const brains = { chatgpt: 'ChatGPT', claude: 'Claude' };
@@ -37,17 +38,24 @@ function Models({ chat, session, disabled }: Omit<Props, 'thread'> & { disabled:
         if (!(await api.signInBrain(brain)).signedIn) return;
         setRefresh((n) => n + 1);
       }
-      const updated = await api.updateChat(chat.id, { brain, model: model || undefined });
-      session.update(updated);
-      await api.setPrefs({ brain, model: model || undefined });
+      const next = { brain, model: model || undefined };
+      const choice = { ...next, effort: keptEffort(modelInUse(models, next), chat.effort) };
+      session.update(await api.updateChat(chat.id, choice));
+      await api.setPrefs(choice);
     } catch (error) { report(error); }
     finally { setBusy(false); setSigningIn(undefined); }
+  }
+  async function think(effort?: Effort) {
+    try {
+      session.update(await api.updateChat(chat.id, { effort }));
+      await api.setPrefs({ effort });
+    } catch (error) { report(error); }
   }
   const current = models.find((m) => m.brain === chat.brain && m.id === chat.model);
   const selected = JSON.stringify([chat.brain, chat.model || '']);
   if (signingIn) return <button className="btn ghost" onClick={() => void api.cancelSignIn(signingIn).catch(report)}>Cancel sign-in</button>;
   if (busy) return <span>Getting ready…</span>;
-  return <label className="model-picker">
+  return <><label className="model-picker">
     <span>{current?.label ?? (chat.model || brains[chat.brain])}</span><Icon name="down" size={14} />
     <select aria-label="Model" value={selected} disabled={disabled || busy} onChange={(e) => void choose(e.target.value)}>
       {chat.model && !current && <option value={selected}>{chat.model}</option>}
@@ -57,7 +65,8 @@ function Models({ chat, session, disabled }: Omit<Props, 'thread'> & { disabled:
         {models.filter((m) => m.brain === brain).map((m) => <option key={m.id} value={JSON.stringify([brain, m.id])}>{m.label}</option>)}
       </optgroup>)}
     </select>
-  </label>;
+  </label>
+  <Thinking className="thinking-picker" model={modelInUse(models, chat)} effort={chat.effort} disabled={disabled} onChange={(effort) => void think(effort)} /></>;
 }
 
 export function Composer({ thread, chat, session }: Props) {

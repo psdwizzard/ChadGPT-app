@@ -1,4 +1,4 @@
-import type { BrainEvent, BrainModel, BrainTurn, ModuleContext } from '../../core/contract';
+import { EFFORTS, type BrainEvent, type BrainModel, type BrainTurn, type Effort, type ModuleContext } from '../../core/contract';
 import { Cli, type Launch } from './cli';
 import { activity, failure } from './events';
 
@@ -96,12 +96,19 @@ export async function codexModels(launch: Launch): Promise<BrainModel[]> {
   const rpc = await connect(launch);
   try {
     const models: BrainModel[] = [];
-    type Page = { data: { model: string; displayName: string; hidden: boolean }[]; nextCursor?: string };
+    type Model = { model: string; displayName: string; hidden: boolean; isDefault: boolean;
+      defaultReasoningEffort: string; supportedReasoningEfforts: { reasoningEffort: string }[] };
+    type Page = { data: Model[]; nextCursor?: string };
     let cursor: string | undefined;
     do {
       const page: Page = await rpc.call('model/list', { cursor, includeHidden: false });
       for (const model of page.data) {
-        if (!model.hidden) models.push({ brain: 'chatgpt', id: model.model, label: model.displayName });
+        if (model.hidden) continue;
+        const levels = model.supportedReasoningEfforts.map(e => e.reasoningEffort);
+        models.push({
+          brain: 'chatgpt', id: model.model, label: model.displayName, isDefault: model.isDefault,
+          efforts: EFFORTS.filter(e => levels.includes(e)), defaultEffort: EFFORTS.find((e): e is Effort => e === model.defaultReasoningEffort),
+        });
       }
       cursor = page.nextCursor;
     } while (cursor);
@@ -143,7 +150,7 @@ export async function* codexTurn(launch: Launch, turn: BrainTurn): AsyncGenerato
     const threadId = result.thread.id;
     // Empty environments also on resume: removing shell alone does not remove apply_patch.
     const request = rpc.request('turn/start', {
-      threadId, environments: [], input: [
+      threadId, environments: [], effort: turn.effort, input: [
         { type: 'text', text: turn.prompt, text_elements: [] },
         ...turn.images.map(path => ({ type: 'localImage', path })),
       ],

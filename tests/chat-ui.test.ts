@@ -54,7 +54,7 @@ export function fakeBridge() {
         case 'setTheme': case 'closeProject': return;
         case 'listVoices': return [{ id: 'bray', name: 'Bray', builtIn: true }];
         case 'brainStatus': return [{ id: 'chatgpt', signedIn: true }, { id: 'claude', signedIn: true }];
-        case 'brainModels': return [{ brain: args[0], id: 'small', label: `${args[0]} small` }];
+        case 'brainModels': return [{ brain: args[0], id: 'small', label: `${args[0]} small`, efforts: ['low', 'high'] }];
         case 'binder': return binder;
         case 'projects': return [];
         case 'filingStatus': case 'stopFiling': case 'resumeFiling': return { active: false, label: '', left: 0 };

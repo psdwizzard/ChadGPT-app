@@ -59,7 +59,7 @@ export async function runTurn(store: StoryStore, server: StoryServer, organizer:
         // Only a lost resume can retry; never replay a turn after visible output or a write.
         for (let attempt = 0; attempt < 2; attempt++) {
           signal.throwIfAborted();
-          const turn: BrainTurn = { brain: chat.brain, model: chat.model, signal, mcp: grant.mcp,
+          const turn: BrainTurn = { brain: chat.brain, model: chat.model, effort: chat.effort, signal, mcp: grant.mcp,
             threadId, instructions: standing, images: saving ? [] : images,
             prompt: saving ? `${compact}\nPrevious memory: ${memory.summary}\n${threadId ? '' : memory.recent + '\n' + JSON.stringify({ user, reply })}` :
               (!threadId && memory.count ? restart + 'Current request:\n' : '') + news + prompt };

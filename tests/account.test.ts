@@ -63,7 +63,7 @@ async function fakeGh(mode: 'success' | 'failed' | 'hang' | 'no-code' | 'token-e
     const mode = '${mode}';
     if (env.GH_TOKEN || env.GITHUB_TOKEN || !env.GH_BROWSER || env.GH_PROMPT_DISABLED !== '1' || !dir) process.exit(2);
     const args = process.argv.slice(2).join(' ');
-    if (args === 'auth login --hostname github.com --git-protocol https --web --insecure-storage --scopes repo --skip-ssh-key') {
+    if (args === 'auth login --hostname github.com --git-protocol https --web --insecure-storage --scopes repo --skip-ssh-key --no-expiring') {
       fs.writeFileSync(path.join(__dirname, 'dir'), dir);
       fs.writeFileSync(path.join(dir, 'credential'), 'fake-token');
       if (mode === 'no-code') process.exit(1);

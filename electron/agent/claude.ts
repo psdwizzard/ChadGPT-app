@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { imageSize } from 'image-size';
-import type { BrainEvent, BrainModel, BrainTurn } from '../../core/contract';
+import { EFFORTS, type BrainEvent, type BrainModel, type BrainTurn } from '../../core/contract';
 import { Cli, type Launch } from './cli';
 import { activity, failure } from './events';
 
@@ -48,8 +48,11 @@ export async function claudeModels(launch: Launch): Promise<BrainModel[]> {
     for await (const line of cli.lines) {
       const frame = JSON.parse(line);
       if (frame.type !== 'control_response' || frame.response.request_id !== 'models') continue;
-      const models: { value: string; displayName: string }[] = frame.response.response.models;
-      return models.map(model => ({ brain: 'claude', id: model.value, label: model.displayName }));
+      const models: { value: string; displayName: string; supportedEffortLevels?: string[] }[] = frame.response.response.models;
+      return models.map(model => ({
+        brain: 'claude', id: model.value, label: model.displayName, isDefault: model.value === 'default',
+        efforts: EFFORTS.filter(e => model.supportedEffortLevels?.includes(e)),
+      }));
     }
     throw new Error('Missing model list');
   } finally {
@@ -157,6 +160,7 @@ export async function* claudeTurn(launch: Launch, turn: BrainTurn): AsyncGenerat
   const args = [...printFlags, '--mcp-config', JSON.stringify(config),
     '--system-prompt-file', file, '--system-prompt-snapshot', 'off'];
   if (turn.model && turn.model !== 'default') args.push('--model', turn.model);
+  if (turn.effort) args.push('--effort', turn.effort);
   if (turn.threadId) args.push('--resume', turn.threadId);
   const content: unknown[] = [];
   for (const image of turn.images) content.push(await imageBlock(image));

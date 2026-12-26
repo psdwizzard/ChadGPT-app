@@ -7,7 +7,8 @@ import { installGh } from './install';
 
 const windows = process.platform === 'win32';
 const loginArgs = ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web',
-  '--insecure-storage', '--scopes', 'repo', '--skip-ssh-key'];
+  '--insecure-storage', '--scopes', 'repo', '--skip-ssh-key',
+  '--no-expiring']; // we keep only the token, so gh could not renew one that expires
 const failed = 'GitHub didn’t finish signing you in. Try again or skip backup.';
 
 export function environment(dir: string) {

@@ -249,7 +249,7 @@ it('Chad saves a manuscript word for word and answers, while the organizer files
 
 it('uses the chat’s own agent to organize unless another is chosen, reads new writing, and skips small talk', async () => {
   const { id } = await app.api.createChat();
-  await app.api.updateChat(id, { brain: 'claude', model: 'opus' });
+  await app.api.updateChat(id, { brain: 'claude', model: 'opus', effort: 'high' });
   const seen: unknown[] = [];
   organize = async function* (turn) {
     const c = await client(turn);
@@ -265,17 +265,17 @@ it('uses the chat’s own agent to organize unless another is chosen, reads new 
   };
   await send(id, 'Write the opening with Tom at the lamp.');
   await settled();
-  expect(filed.map((t) => [t.brain, t.model])).toEqual([['claude', 'opus']]);
+  expect(filed.map((t) => [t.brain, t.model, t.effort])).toEqual([['claude', 'opus', 'high']]);
   expect(seen).toMatchObject([{ kind: 'page', text: expect.stringContaining('Tom lit the lamp.') }, { kind: 'chat', exchanges: [{ writer: 'Write the opening with Tom at the lamp.' }] }]);
   run = async function* () { yield { type: 'done' }; };
   await send(id, 'Thanks!');
   await settled();
   expect(filed).toHaveLength(1);
-  ctx.prefs.get = () => ({ ...DEFAULT_PREFS, organizer: { brain: 'chatgpt', model: 'small' } });
+  ctx.prefs.get = () => ({ ...DEFAULT_PREFS, organizer: { brain: 'chatgpt', model: 'small', effort: 'low' } });
   await send(id, 'Tom has a brother called Dell.');
   await settled();
-  expect(filed.at(-1)).toMatchObject({ brain: 'chatgpt', model: 'small' });
-  expect(calls.at(-1)).toMatchObject({ brain: 'claude', model: 'opus' });
+  expect(filed.at(-1)).toMatchObject({ brain: 'chatgpt', model: 'small', effort: 'low' });
+  expect(calls.at(-1)).toMatchObject({ brain: 'claude', model: 'opus', effort: 'high' });
 });
 
 it('credits filed facts to the message they came from', async () => {

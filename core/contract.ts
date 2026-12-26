@@ -17,12 +17,25 @@ export type BrainStatus = {
   account?: string;
 };
 
-export type BrainModel = { id: string; brain: BrainId; label: string; contextTokens?: number };
+/** How long a model thinks before answering. Both providers use these names; their other modes are not offered. */
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Effort = typeof EFFORTS[number];
+
+export type BrainModel = {
+  id: string; brain: BrainId; label: string; contextTokens?: number;
+  /** The one used when a chat names no model. */
+  isDefault?: boolean;
+  /** Levels this model accepts, lowest first. Empty when it has none. */
+  efforts: Effort[];
+  /** Used when a chat names no level. Claude doesn't say. */
+  defaultEffort?: Effort;
+};
 
 /** What a chat turn sends to a brain. Implemented in electron/agent, called by electron/story. */
 export type BrainTurn = {
   brain: BrainId;
   model?: string;
+  effort?: Effort;
   /** Provider thread to resume, or null to start a new one. */
   threadId: string | null;
   /** Standing instructions: who Chad is, how to use the story tools, the story brief. */
@@ -65,6 +78,7 @@ export type ChatInfo = {
   updatedAt: number;
   brain: BrainId;
   model?: string;
+  effort?: Effort;
   archived?: boolean;
 };
 
@@ -148,6 +162,7 @@ export type ChadPrefs = {
   onboarded: boolean;
   brain: BrainId;
   model?: string;
+  effort?: Effort;
   /** Voice id. Defaults to `bray`. */
   voice: string;
   /** Playback speed, 0.75 to 2. */
@@ -155,7 +170,7 @@ export type ChadPrefs = {
   /** Read each reply aloud when it finishes. */
   autoRead: boolean;
   /** The organizer's own agent. Unset means the same one as the chat. */
-  organizer?: { brain: BrainId; model?: string };
+  organizer?: { brain: BrainId; model?: string; effort?: Effort };
   /** Where fal may spend without asking: every chat, or the listed chat ids. Unset means always ask. */
   spendFreely?: 'all' | string[];
 };
@@ -178,7 +193,7 @@ export interface BrainApi {
 export interface StoryApi {
   listChats(): Promise<ChatInfo[]>;
   createChat(title?: string): Promise<ChatInfo>;
-  updateChat(id: string, patch: Partial<Pick<ChatInfo, 'title' | 'brain' | 'model' | 'archived'>>): Promise<ChatInfo>;
+  updateChat(id: string, patch: Partial<Pick<ChatInfo, 'title' | 'brain' | 'model' | 'effort' | 'archived'>>): Promise<ChatInfo>;
   readChat(id: string): Promise<ChatMessage[]>;
   /** Saves the message, starts the turn and returns at once. The reply streams as events. */
   sendMessage(input: SendInput): Promise<{ user: ChatMessage; assistant: ChatMessage }>;
