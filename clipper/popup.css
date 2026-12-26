@@ -1,0 +1,19 @@
+body { width: 314px; padding: 18px; margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #faf8f3; color: #282622; overflow-wrap: anywhere }
+header { font-size: 19px; font-weight: 750; letter-spacing: -.6px }
+span { color: #8c5740; font-weight: 500 }
+p:empty, [hidden] { display: none }
+label { display: block; margin: 12px 0 0; font-weight: 550 }
+input, select, textarea, button { box-sizing: border-box; display: block; padding: 9px; width: 100%; margin-top: 5px; border-radius: 8px; border: 1px solid #86796870; background: #fff; color: inherit; font: 14px system-ui }
+textarea { resize: vertical }
+button { background: #28594b; color: white; cursor: pointer; border: none; padding: 11px; font-weight: 650; margin-top: 14px }
+button:hover { background: #1b473c }
+button:disabled { opacity: .55; cursor: default }
+#picture { max-width: 100%; max-height: 110px; margin: 8px auto }
+#preview { margin-top: 8px; font-size: 13px; opacity: .78; max-height: 56px; overflow: auto }
+#destination { font-weight: 600 }
+@media (prefers-color-scheme: dark) {
+  body { color-scheme: dark; background: #242420; color: #faf8f3 }
+  input, select, textarea { background: #32332f }
+  span { color: #e4aa90 }
+  button { background: #33765e }
+}

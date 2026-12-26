@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "ChadGPT Clipper",
+  "version": "1.0.0",
+  "minimum_chrome_version": "127",
+  "description": "Save a passage, page or picture to Research in your open ChadGPT story.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "menu.js"
+  },
+  "action": {
+    "default_title": "Save to ChadGPT",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      }
+    }
+  }
+}

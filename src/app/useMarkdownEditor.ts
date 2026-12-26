@@ -1,6 +1,6 @@
 // One TipTap editor bound to one Markdown document. Used by the main editor, each section of
 // Scrivenings, and the split pane. Handles image paste/drop and image-path rewriting.
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
@@ -9,7 +9,7 @@ import { Markdown } from '@tiptap/markdown';
 import { WikiLinks } from './wikiLinks';
 import { CommentMarks } from './comments';
 import { api } from './api';
-import { standaloneSaves, useStore } from './store';
+import { pendingSections, standaloneSaves, useStore } from './store';
 import { markdownFromDisplay, markdownToDisplay, toDisplaySrc } from './paths';
 
 export const IMAGE_TYPES = /^image\/(png|jpe?g|gif|webp|svg\+xml|avif|bmp)$/;
@@ -21,6 +21,7 @@ export async function insertImageFiles(editor: Editor, docPath: string, files: F
       const data = new Uint8Array(await f.arrayBuffer());
       const img = await api.importImage(docPath, data, f.name || 'image.png');
       if (img.large) s.toast(`“${f.name}” is ${(img.bytes / 1048576).toFixed(1)} MB. Large images make the project slow to sync; consider resizing.`, 'info');
+      if (editor.isDestroyed || !editor.isEditable) return;
       const node = { type: 'image', attrs: { src: toDisplaySrc(docPath, img.link), alt: f.name.replace(/\.[^.]+$/, '') } };
       if (pos != null) editor.chain().focus().insertContentAt(pos, node).run();
       else editor.chain().focus().insertContent(node).run();
@@ -32,7 +33,9 @@ export async function insertImageFiles(editor: Editor, docPath: string, files: F
 
 export async function pickImagesInto(editor: Editor | null, docPath: string) {
   const imgs = await api.pickImages(docPath);
-  for (const img of imgs) editor?.chain().focus().insertContent({ type: 'image', attrs: { src: toDisplaySrc(docPath, img.link) } }).run();
+  if (editor && !editor.isDestroyed && editor.isEditable) {
+    for (const img of imgs) editor.chain().focus().insertContent({ type: 'image', attrs: { src: toDisplaySrc(docPath, img.link) } }).run();
+  }
 }
 
 type Opts = {
@@ -85,8 +88,8 @@ export function useMarkdownEditor({ docPath, body, version, onChange, onBlur, pl
           return true;
         },
       },
-      onUpdate: ({ editor }) => {
-        if (loading.current) return;
+      onUpdate: ({ editor, transaction }) => {
+        if (loading.current || !transaction.docChanged) return;
         changeRef.current(markdownFromDisplay(pathRef.current, editor.getMarkdown()));
       },
       onBlur: () => blurRef.current?.(),
@@ -98,7 +101,17 @@ export function useMarkdownEditor({ docPath, body, version, onChange, onBlur, pl
   );
   editorRef.current = editor;
 
-  useEffect(() => {
+  const storyLocked = useStore((s) => s.storyLocked);
+  useLayoutEffect(() => {
+    if (!editor || !storyLocked) return;
+    const editable = editor.isEditable;
+    editor.setEditable(false, false);
+    return () => {
+      if (!editor.isDestroyed) editor.setEditable(editable, false);
+    };
+  }, [editor, storyLocked]);
+
+  useLayoutEffect(() => {
     if (!editor) return;
     loading.current = true;
     editor.commands.setContent(markdownToDisplay(docPath, body), { contentType: 'markdown', emitUpdate: false });
@@ -123,42 +136,45 @@ export function useMarkdownEditor({ docPath, body, version, onChange, onBlur, pl
  */
 export function useStandaloneSave(docPath: string) {
   const pending = useRef<{ body: string } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timer = useRef<number | undefined>(undefined);
 
-  const flush = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    const p = pending.current;
-    pending.current = null;
-    if (!p) return Promise.resolve();
+  const saving = useRef<Promise<void> | null>(null);
+
+  const flush = useRef(async function saveSection(): Promise<void> {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    if (saving.current) return saving.current;
     const job = (async () => {
       try {
-        const doc = await api.readDoc(docPath);
-        await api.saveDoc({ ...doc, body: p.body });
-        useStore.getState().noteWords(doc.body, p.body);
-        useStore.getState().set({ contentStamp: useStore.getState().contentStamp + 1 });
+        while (pending.current) {
+          const p = pending.current;
+          const doc = await api.readDoc(docPath);
+          await api.saveDoc({ ...doc, body: p.body });
+          useStore.getState().noteWords(doc.body, p.body);
+          useStore.getState().set({ contentStamp: useStore.getState().contentStamp + 1 });
+          if (pending.current === p) pending.current = null;
+        }
+        pendingSections.delete(saveSection);
       } catch (e) {
+        // Keep the draft registered so a failed save cannot acknowledge a story lock.
         useStore.getState().toast(`Couldn't save: ${(e as Error).message}`, 'error');
       }
     })();
+    saving.current = job;
     standaloneSaves.add(job);
-    void job.finally(() => standaloneSaves.delete(job));
-    return job;
-  };
+    await job;
+    standaloneSaves.delete(job);
+    saving.current = null;
+  }).current;
 
-  useEffect(
-    () => () => {
-      void flush();
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [docPath],
-  );
+  useEffect(() => () => { void flush(); }, [flush]);
 
   return {
     change(body: string) {
       pending.current = { body };
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), 800);
+      pendingSections.add(flush);
+      clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), 800);
     },
     flush,
   };

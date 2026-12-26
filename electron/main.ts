@@ -1,7 +1,9 @@
 import { app, BrowserWindow, ipcMain, protocol, net, Menu, shell } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { handlers, autoCommit, currentRoot } from './handlers';
+import { handlers, autoCommit, backUpOnQuit, currentRoot } from './handlers';
+import { createChad } from './chad';
+import type { ChadApi, Module } from '../core/contract';
 
 const DEV_URL = process.env.GITSCRIBE_DEV_URL;
 // Lets tests (and power users) run with an isolated settings folder.
@@ -38,14 +40,14 @@ function registerProtocols() {
   });
 }
 
-function registerIpc() {
-  for (const [name, fn] of Object.entries(handlers)) {
+function registerIpc(chadApi: ChadApi) {
+  for (const [name, fn] of Object.entries({ ...handlers, ...chadApi })) {
     ipcMain.handle(`gs:${name}`, async (_e, ...args) => {
       try {
         return { ok: true, value: await (fn as (...a: unknown[]) => unknown)(...args) };
       } catch (err) {
         // Log which call failed and where, so an error toast can be traced back to its source.
-        console.error(`[gitscribe] ${name} failed:`, (err as Error)?.stack ?? err);
+        console.error(`[chadgpt] ${name} failed:`, (err as Error)?.stack ?? err);
         return { ok: false, error: (err as Error).message ?? String(err) };
       }
     });
@@ -59,7 +61,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 600,
-    title: 'GitScribe',
+    title: 'ChadGPT',
     backgroundColor: '#141416',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 14 },
@@ -107,9 +109,20 @@ function createWindow() {
   void win.loadURL(DEV_URL ?? 'app://ui/');
 }
 
+let chad: Module<ChadApi> | null = null;
+
+// Two copies would fight over the same story, sign-ins and clipper port.
+if (!app.requestSingleInstanceLock()) app.exit();
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (win?.isMinimized()) win.restore();
+  win?.focus();
+});
+
 app.whenReady().then(() => {
   registerProtocols();
-  registerIpc();
+  chad = createChad();
+  registerIpc(chad.api);
   createWindow();
   setInterval(() => void autoCommit(), AUTO_COMMIT_MS);
   app.on('activate', () => {
@@ -144,7 +157,11 @@ app.on('before-quit', async (e) => {
   e.preventDefault();
   quitting = true;
   await flushRenderers();
+  // Stops running replies and closes the brains and voice engine, so nothing is left behind.
+  await Promise.race([chad?.dispose().catch((e) => console.error('[chadgpt] shutdown', e)), new Promise((r) => setTimeout(r, 5000))]);
   await autoCommit();
+  for (const w of BrowserWindow.getAllWindows()) w.hide(); // the upload can take a moment
+  await Promise.race([backUpOnQuit().catch((e) => console.error('[chadgpt] last backup', e)), new Promise((r) => setTimeout(r, 15_000))]);
   app.quit();
 });
 

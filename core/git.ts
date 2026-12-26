@@ -7,6 +7,7 @@ import git from 'isomorphic-git';
 import http from 'isomorphic-git/http/node';
 import YAML from 'yaml';
 import { parseDoc, serializeDoc, newId } from './doc';
+import { mergeChatInfo, unionMessages } from './story/history';
 import type { HistoryEntry, SyncResult, SyncState } from './types';
 
 export type Author = { name: string; email: string };
@@ -286,6 +287,7 @@ export async function mergeCommit(dir: string, author: Author, theirsOid: string
     fs.writeFileSync(path.join(dir, p), data);
   };
   const changed: string[] = []; // paths to stage
+  let mergedChat = false;
   const removed: string[] = [];
   const copyTheirs = async (p: string, theirs: string) => {
     const copy = conflictCopyPath(dir, p);
@@ -304,6 +306,26 @@ export async function mergeCommit(dir: string, author: Author, theirsOid: string
 
   for (const [p, { base, ours, theirs }] of trees) {
     if (ours === theirs || theirs === base) continue; // nothing new from the teammate
+    const chatFile = /^\.gitscribe\/chats\/[^/]+\/(messages\.jsonl|chat\.json|summary\.json)$/.exec(p)?.[1];
+    const facts = p === '.gitscribe/facts.jsonl';
+    if ((chatFile || facts) && theirs) {
+      // Read the live log *after* awaiting git: a reply may have finished during the fetch.
+      const incoming = (await blob(theirs)).toString('utf8');
+      const previous = chatFile === 'chat.json' && base ? (await blob(base)).toString('utf8') : undefined;
+      const live = fs.existsSync(path.join(dir, p)) ? fs.readFileSync(path.join(dir, p), 'utf8') : undefined;
+      let combined = incoming;
+      if (live !== undefined && live !== incoming && (!base || sha(Buffer.from(live)) !== base)) {
+        if (chatFile === 'messages.jsonl') combined = unionMessages(live, incoming);
+        else if (chatFile === 'chat.json') combined = mergeChatInfo(live, incoming, previous);
+        else if (facts) combined = [...new Set((live + '\n' + incoming).split(/\r?\n/).filter(Boolean))].join('\n') + '\n';
+        // A summary is only a hint. The reader checks it against the merged history.
+        else if (JSON.parse(live).count >= JSON.parse(incoming).count) combined = live;
+      }
+      if (combined !== incoming) mergedChat = true;
+      if (combined !== live) write(p, combined);
+      changed.push(p);
+      continue;
+    }
     const onDisk = diskOid(p);
     const editedLocally = (onDisk ?? undefined) !== ours; // changed since our last commit (e.g. during sync)
     if (ours === base && !editedLocally) {
@@ -345,7 +367,7 @@ export async function mergeCommit(dir: string, author: Author, theirsOid: string
   // auto-commit picks them up.
   for (const p of changed) await git.add({ fs, dir, filepath: p });
   for (const p of removed) await git.remove({ fs, dir, filepath: p });
-  if (baseOid === oursOid && !conflictCopies.length) {
+  if (baseOid === oursOid && !conflictCopies.length && !mergedChat) {
     // Fast-forward: our branch had nothing new.
     await git.writeRef({ fs, dir, ref: `refs/heads/${BRANCH}`, value: theirsOid, force: true });
   } else {

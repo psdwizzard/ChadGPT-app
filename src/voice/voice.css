@@ -1,0 +1,42 @@
+.voice-picker, .voice-wizard, .voice-trim {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  color: var(--text);
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.voice-wizard { background: var(--panel-2); border-radius: 12px; padding: 16px; max-height: 64vh; overflow: auto; }
+.voice-wizard :is(p, blockquote), .voice-picker p { margin: 0; color: var(--text-2); }
+.voice-wizard blockquote { border-left: 3px solid var(--accent); padding-left: 12px; font-size: 15px; }
+:is(.voice-picker, .voice-wizard) p[role='alert'] { color: var(--danger); }
+.voice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+:is(.voice-picker, .voice-wizard) :is(button, select, input[type='text']) {
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voice-picker select { flex: 1 1 50%; }
+.voice-picker button { max-width: 55%; }
+:is(.voice-picker, .voice-wizard) button:hover:not(:disabled) { background: var(--hover); }
+:is(.voice-picker, .voice-wizard) button:disabled { opacity: 0.5; cursor: default; }
+.voice-wizard label:not(.voice-consent) { display: grid; gap: 6px; }
+.voice-wizard input { max-width: 100%; min-width: 0; accent-color: var(--accent); }
+.voice-wizard .voice-consent { display: flex; align-items: baseline; gap: 8px; }
+.voice-wizard button.voice-save, .voice-wizard button.voice-save:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+.voice-trim { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.voice-wave { position: relative; display: flex; align-items: center; gap: 1px; height: 76px; margin-inline: 8px; user-select: none; }
+.voice-wave i { flex: 1; background: var(--text-3); border-radius: 2px; }
+.voice-range { position: absolute; inset-block: 0; background: var(--accent-soft); border-block: 1px solid var(--accent); }
+.voice-wave button.voice-handle, .voice-wave button.voice-handle:hover:not(:disabled) {
+  position: absolute; padding: 0; width: 14px; height: 100%; transform: translateX(-50%);
+  border: 0; background: var(--accent); color: var(--accent-ink); cursor: ew-resize; touch-action: none;
+}
+.voice-handle::after { content: ''; display: block; height: 18px; width: 2px; margin: auto; background: currentColor; }
+.voice-handle:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; z-index: 1; }

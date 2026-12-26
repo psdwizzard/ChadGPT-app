@@ -1,37 +1,38 @@
-# GitScribe
+# ChadGPT
 
-A Scrivener-style writing studio for game writers. Every document is a Markdown file and
-every image a plain file in a git repository, synced to GitHub. It runs on macOS, Windows
-and Linux.
+Write your story by talking to Chad, a jacked unicorn who signed up to be a workout coach and got assigned writing.
 
-- **Write**: binder, rich-text editor, corkboard, outliner, scrivenings, split editor,
-  search and collections, word targets, focus mode, snapshots and version compare.
-- **Game writing**: 22 document types (characters, locations, factions, quests, lore,
-  timeline, environmental stories with image pins, mood boards…), `[[wiki links]]` with
-  backlinks, and boards for relationships, quest flow, story beats, timeline and codex.
-- **Dialogue**: a script editor with a conversation graph, play-testing, and export to
-  **Yarn Spinner, Ink and JSON**.
-- **In-game text**: string tables with character limits; CSV and JSON export.
-- **Review**: comments, statuses with a review board, locked documents, a problems board.
-- **Compile**: PDF, Word, HTML, Markdown, a static **Lore Wiki** site, or a game-data bundle.
+The chat is on the left and your book is on the right. Paste in chapters you already have, or start from nothing.
 
-**Video course:** [GitScribe Essentials](https://kenneth705.github.io/GitScribe/): a 12-minute
-overview plus fifteen 5-minute lessons, with chapters, transcripts and a shortcuts page.
+## Download
+- **[Windows](https://github.com/psdwizzard/ChadGPT-app/releases/latest/download/ChadGPT-win-x64.exe)**: run it. If Windows shows a blue warning, choose **More info**, then **Run anyway**.
+- **[Mac with Apple silicon](https://github.com/psdwizzard/ChadGPT-app/releases/latest/download/ChadGPT-mac-arm64.dmg)**: drag ChadGPT to Applications and open it. If macOS blocks it, go to
+  **System Settings > Privacy & Security** and choose **Open Anyway**.
 
-**Shared repositories:** In Settings or Download from GitHub, choose a branch and a
-project folder such as `Writing/Story`. GitScribe syncs just that folder. Enable **Use
-a pull request** for protected branches. See the [writer guide](docs/writer-guide.md#connecting-to-github).
+You need a ChatGPT or Claude account. ChadGPT walks you through signing in.
+
+## What it does
+- **Two agents.** Chad talks and writes the book. An organizer reads along in the background and files your people, places,
+  objects and events.
+- **Remembers everything.** Every message is kept, and Chad can look up any detail from any chapter.
+- **Undo.** Every change Chad makes has an Undo button.
+- **Reads aloud.** The voices run on your computer, with no account and no internet.
+- **Pictures, video and sound** through [fal](https://fal.ai), if you connect it. It asks before spending.
+- **Private backup** to your own GitHub account, if you connect it.
+- **Browser clipper** for saving research from Chrome or Edge.
+
+Each story is a folder of plain Markdown files in Documents/ChadGPT.
 
 ## Run from source
-Needs Node.js 20+.
+Needs Node.js 24 or newer.
 
 ```bash
-./run.sh            # macOS / Linux (run.bat on Windows): installs, then starts dev mode
-./run.sh --built    # production build
+./run.sh            # macOS (run.bat on Windows)
 npm test            # unit tests
-npm run test:e2e    # drives the real app with Playwright
-npm run dist        # installers into release/
+npm run test:e2e    # drives the real app
 ```
 
-Installers for all three platforms are built by `.github/workflows/build.yml` (Actions tab
-→ "Build installers" → Run workflow). They are unsigned.
+Reading aloud needs the voice engine from `voice-engine/build.mjs`; everything else works without it.
+
+ChadGPT is built on [GitScribe](https://github.com/kenneth705/GitScribe), a writing studio for game writers. Its tools are under
+**Studio**. Voice and code credits are in [voice-engine/CREDITS.md](voice-engine/CREDITS.md).

@@ -1,0 +1,32 @@
+{
+  "fps": 12,
+  "size": 320,
+  "still": "chad-still.webp",
+  "clips": {
+    "idle": {
+      "src": "idle.webp",
+      "frames": 61,
+      "cols": 8
+    },
+    "talking": {
+      "src": "talking.webp",
+      "frames": 61,
+      "cols": 8
+    },
+    "thinking": {
+      "src": "thinking.webp",
+      "frames": 61,
+      "cols": 8
+    },
+    "flexing": {
+      "src": "flexing.webp",
+      "frames": 61,
+      "cols": 8
+    },
+    "celebrating": {
+      "src": "celebrating.webp",
+      "frames": 61,
+      "cols": 8
+    }
+  }
+}

@@ -1,40 +1,93 @@
-# Builds GitScribe installers for macOS, Windows and Linux.
-# Runs on demand (Actions tab → "Build installers" → Run workflow) and on version tags (v*).
-# Installers are attached to the run as downloadable artifacts. They are unsigned: macOS
-# users right-click → Open the first time; Windows SmartScreen shows "More info → Run anyway".
 name: Build installers
 
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    # The voice model is a release file in the private build repository, so only that one can build.
+    if: github.event.repository.private
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - runner: windows-2025
+            target: win-x64
+            extension: exe
+          - runner: macos-15
+            target: mac-arm64
+            extension: dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
           cache: npm
       - run: npm ci
-      - name: Unit tests
-        run: npm test
-      - name: Build installers
-        run: npm run dist
+      - run: npm test
+      - run: npm run build
+      - name: Installer name
+        id: package
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          "name=ChadGPT-$version-${{ matrix.target }}" >> $env:GITHUB_OUTPUT
+
+      # The token is available only to gh, not to pip, build scripts or the installed app.
+      - name: Download this private repository's voice model
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@v4
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download voice-model-v1 --repo $env:GITHUB_REPOSITORY --pattern pocket-tts-model.zip --output (Join-Path $env:RUNNER_TEMP 'pocket-tts-model.zip')
+      - name: Build native offline voice engine
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pocket-tts-model.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'pocket-tts-model'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+          $weights = @(Get-ChildItem -LiteralPath $dir -Recurse -Force -File -Filter model.safetensors)
+          if ($weights.Count -ne 1) { throw 'Expected a single English model.safetensors in pocket-tts-model.zip.' }
+          $env:CHAD_VOICE_MODEL_DIR = $weights[0].DirectoryName
+          node voice-engine/build.mjs
+
+      - name: Build per-user NSIS installer
+        if: runner.os == 'Windows'
+        run: npx electron-builder --publish never
+      - name: Build DMG (Developer ID and notarization when configured)
+        if: runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npx electron-builder --publish never
+
+      - name: Install silently, launch ChadGPT and speak with the installed engine
+        if: runner.os == 'Windows'
+        timeout-minutes: 12
+        env:
+          INSTALLER: release/${{ steps.package.outputs.name }}.exe
+        run: ./installer/smoke-windows.ps1 -Installer $env:INSTALLER
+      - name: Check the packaged Mac engine after signing
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          $voice = Resolve-Path 'release/mac*/ChadGPT.app/Contents/Resources/voice'
+          node voice-engine/build.mjs --smoke $voice.Path
+      - uses: actions/upload-artifact@v6
         with:
-          name: GitScribe-${{ runner.os }}
-          path: |
-            release/*.dmg
-            release/*.exe
-            release/*.AppImage
+          name: ${{ steps.package.outputs.name }}
+          path: release/${{ steps.package.outputs.name }}.${{ matrix.extension }}
+          compression-level: 0
           if-no-files-found: error

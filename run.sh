@@ -1,18 +1,15 @@
-#!/usr/bin/env bash
-# One-command launcher (macOS / Linux). Installs dependencies on first run, then starts
-# GitScribe in development mode (UI hot-reloads). Use `./run.sh --built` to run the
-# production build instead.
-set -euo pipefail
-cd "$(dirname "$0")"
-if ! command -v node >/dev/null 2>&1; then
-  echo "Node.js is required (v20 or newer): https://nodejs.org" >&2
+#!/bin/zsh -f
+# ChadGPT from source on macOS. Use --built for the production UI.
+set -eu
+cd "${0:A:h}"
+if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 24 ? 1 : 0)' 2>/dev/null; then
+  print -u2 'Install Node.js 24 or newer: https://nodejs.org'
   exit 1
 fi
-if [ ! -d node_modules ] || [ package.json -nt node_modules/.package-lock.json ]; then
-  npm install
+if [[ ! -f node_modules/.package-lock.json || package-lock.json -nt node_modules/.package-lock.json ]]; then
+  npm ci
 fi
-if [ "${1:-}" = "--built" ]; then
-  npm start
-else
-  npm run dev
+if [[ ${1:-} == --built ]]; then
+  exec npm start
 fi
+exec npm run dev

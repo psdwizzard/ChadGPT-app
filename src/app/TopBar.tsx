@@ -1,6 +1,6 @@
 import { api, isMac } from './api';
 import { useState } from 'react';
-import { useStore } from './store';
+import { flushEditors, useStore } from './store';
 import { CompileDialog } from './Compile';
 
 const SYNC_LABEL: Record<string, string> = {
@@ -41,7 +41,14 @@ export function TopBar() {
 
   return (
     <div className={`topbar ${isMac() ? 'mac' : ''}`}>
-      <button className="icon-btn" title="Close project" onClick={() => void useStore.getState().setProject(null).then(() => api.closeProject())}>
+      <button className="btn" onClick={() => void flushEditors().then(() => set({ studio: false, focusMode: false }), (e) => useStore.getState().toast(e.message, 'error'))}>
+        Chat
+      </button>
+      <button className="icon-btn" title="Close project" onClick={() => void flushEditors().then(async () => {
+        await useStore.getState().setProject(null);
+        await api.closeProject();
+        set({ app: await api.appState(), studio: false });
+      }).catch((e) => useStore.getState().toast(e.message, 'error'))}>
         ⌂
       </button>
       <span className="project-name">{project.settings.name}</span>

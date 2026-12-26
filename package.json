@@ -1,8 +1,8 @@
 {
-  "name": "gitscribe",
-  "productName": "GitScribe",
-  "version": "0.2.0",
-  "description": "Scrivener-style game writing app that stores everything as Markdown in git",
+  "name": "chadgpt",
+  "productName": "ChadGPT",
+  "version": "0.1.0",
+  "description": "Write your story with Chad, a jacked unicorn who was told this was a gym",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -26,8 +26,9 @@
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@electron/osx-sign": "1.3.3",
     "@lezer/highlight": "^1.2.5",
-    "@resvg/resvg-js": "^2.6.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@tiptap/extension-image": "^3.35.1",
     "@tiptap/extension-link": "^3.35.1",
     "@tiptap/extension-placeholder": "^3.35.1",
@@ -54,65 +55,36 @@
     "isomorphic-git": "^1.44.20",
     "jsdom": "^31.0.1",
     "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
     "marked": "^18.4.0",
     "minisearch": "^7.2.0",
     "playwright": "^1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "ulid": "^3.0.2",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1",
+    "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
   "build": {
-    "appId": "com.metalmoon.gitscribe",
-    "productName": "GitScribe",
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**",
-      "dist-electron/**",
-      "package.json"
+    "extends": "./installer/electron-builder.mjs",
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "."
+      },
+      {
+        "from": "clipper",
+        "to": "clipper"
+      }
     ],
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "mac": {
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
-      ],
-      "category": "public.app-category.productivity"
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "signAndEditExecutable": true
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "perMachine": false
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "category": "Office",
-      "maintainer": "MetalMoon",
-      "synopsis": "Game writing studio backed by git"
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "ChadGPT uses the microphone only when you record a new voice."
+      }
     }
   },
   "author": "MetalMoon"

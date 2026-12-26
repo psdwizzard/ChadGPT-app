@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Save to ChadGPT</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup.js"></script>
+</head>
+<body>
+<header>ChadGPT <span>Clipper</span></header>
+<p id="destination"></p>
+<form id="pair" hidden>
+  <label>Pairing code from ChadGPT<input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{8}" maxlength="8" required></label>
+  <button>Pair browser</button>
+</form>
+<form id="clip" hidden>
+  <label>Save<select id="kind">
+    <option value="selection">Selected text</option>
+    <option value="page">Readable page</option>
+    <option value="image">Image</option>
+  </select></label>
+  <select id="images" aria-label="Choose an image" hidden></select>
+  <img id="picture" alt="Image to save" hidden>
+  <div id="preview"></div>
+  <label>Title<input id="title" maxlength="300" required></label>
+  <label>Note (optional)<textarea id="note" rows="2" maxlength="4000"></textarea></label>
+  <button id="save">Save to Research</button>
+</form>
+<p role="status" id="message">Checking ChadGPT…</p>
+<button id="retry" hidden>Try again</button>
+</body></html>

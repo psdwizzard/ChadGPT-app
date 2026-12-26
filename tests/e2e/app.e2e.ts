@@ -32,10 +32,11 @@ beforeAll(async () => {
   fs.mkdirSync(exportDir);
   const userData = path.join(base, 'userdata');
   fs.mkdirSync(userData);
-  fs.writeFileSync(path.join(userData, 'gitscribe-config.json'), JSON.stringify({ recent: [root], lastProject: root, author }));
+  fs.writeFileSync(path.join(userData, 'gitscribe-config.json'), JSON.stringify({ recent: [root], lastProject: root, author, chad: { onboarded: true } }));
   app = await electron.launch({ args: ['.'], env: { ...process.env, GITSCRIBE_USER_DATA: userData, GITSCRIBE_EXPORT_DIR: exportDir } });
   page = await app.firstWindow();
   await page.setViewportSize({ width: 1400, height: 860 });
+  await page.getByRole('button', { name: 'Studio' }).click();
   await page.waitForSelector('.binder .node');
 });
 
@@ -545,6 +546,8 @@ describe('GitScribe app', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('studio/game · scaffold · Story', { exact: true }).waitFor();
     await page.click('button[title="Close project"]');
+    // Closing returns to the story list; Studio has its own start screen.
+    await page.getByRole('button', { name: 'Studio' }).click();
     await page.getByText('Download from GitHub', { exact: true }).click();
     await page.setViewportSize({ width: 960, height: 600 });
     await address.fill(url);

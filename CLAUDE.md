@@ -8,6 +8,9 @@ Repo: https://github.com/kenneth705/GitScribe (public since 2026-12-02, work acc
 the kenneth705 noreply email set repo-locally).
 Full plan: `docs/plan.md` · status: `docs/progress.md` · log: `docs/devblog.md`.
 
+**This checkout is ChadGPT**, built on GitScribe. Read `docs/chadgpt-plan.md` and `core/contract.ts` first.
+Mac previews: `node scripts/preview-mac.mjs`, never a hand-signed build (macOS would ask for the login password again).
+
 ## Run
 - `./run.sh` (mac/linux) or `run.bat` (Windows): installs deps if needed, then `npm run dev`
   (Astro dev server with UI hot reload + Electron). Restart after editing `electron/` or `core/`.
@@ -21,11 +24,11 @@ Full plan: `docs/plan.md` · status: `docs/progress.md` · log: `docs/devblog.md
 - `npm run dist`: installers via electron-builder into `release/` (use
   `CSC_IDENTITY_AUTO_DISCOVERY=false` on Mac without a signing cert). `--win nsis --x64` and
   `--linux AppImage --x64` also build from the Mac. CI: `.github/workflows/build.yml`.
-- Icon: edit `build/icon.svg`, then `node scripts/make-icon.mjs` → `build/icon.png`.
+- Icon: `art/chad/icon-source.png`, then `node scripts/make-icon.mjs` → `build/icon.png`.
 - `scripts/dev-tools/probe*.mjs`: quick Playwright probes (window errors, packaged app).
 - Try it on the demo project: copy `tutorials/.cache/demo-template/Lanternfall` somewhere, write a
   `gitscribe-config.json` (`recent`, `lastProject`, `author`) in a settings folder, then
-  `GITSCRIBE_USER_DATA=<that folder> ./run.sh`. Kenneth's copy: `~/Documents/GitScribe Test/`.
+  `GITSCRIBE_USER_DATA=<that folder> ./run.sh`.
 
 ## Stack
 Electron 45 · Astro 7 (static, one page hosting a React 19 island `client:only`) · TipTap 3 +

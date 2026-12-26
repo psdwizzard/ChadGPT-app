@@ -1,5 +1,6 @@
 *.log
 .DS_Store
+CLAUDE.local.md
 .astro/
 .env
 dist-electron/
@@ -9,3 +10,5 @@ release/
 test-results/
 .kirby/
 .claude/worktrees/
+# Built by voice-engine/build.mjs (hundreds of MB); shipped inside the installers instead.
+resources/voice/

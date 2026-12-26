@@ -23,6 +23,12 @@ type Store = {
   sync: SyncState | { state: 'syncing' };
   toasts: Toast[];
   settingsOpen: boolean;
+  studio: boolean;
+  /** Chat to show once a project has opened, or 'new'. */
+  pendingChat: string | null;
+  storyLocked: boolean;
+  /** External edits invalidate standalone editors' own copies, not just the main one. */
+  storyRevision: number;
   view: ViewMode;
   focusMode: boolean;
   inspectorOpen: boolean;
@@ -52,7 +58,8 @@ type Store = {
   replaceDoc(doc: Doc): void;
   renameSelected(title: string): Promise<void>;
   refreshSync(): Promise<void>;
-  runSync(): Promise<void>;
+  /** `quiet` is for automatic backups: only news the writer must act on is shown. */
+  runSync(quiet?: boolean): Promise<void>;
   toast(text: string, kind?: Toast['kind']): void;
   set(p: Partial<Store>): void;
   setTheme(t: 'dark' | 'light'): void;
@@ -75,7 +82,36 @@ let toastId = 0;
 let selectSeq = 0;
 /** Saves in flight from Scrivenings sections / the split pane; loads wait for them. */
 export const standaloneSaves = new Set<Promise<void>>();
+export const pendingSections = new Set<() => Promise<void>>();
 const settleSaves = () => Promise.all([...standaloneSaves]);
+
+/** Blur commits title edits. Unfocused sections can still have a debounce timer. */
+export async function flushEditors() {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && focused.closest('.shell, .book-pane')) focused.blur();
+  const sections = [...pendingSections].map((flush) => flush());
+  await Promise.all([useStore.getState().flush(), ...sections, ...standaloneSaves]);
+  if (useStore.getState().dirty || pendingSections.size) throw new Error('Your edits could not be saved. Try saving again.');
+}
+
+export async function reloadStory(paths: string[]) {
+  const s = useStore.getState();
+  if (!s.project) return;
+  const doc = s.doc;
+  const changed = doc && paths.includes(doc.path);
+  const [binder, next] = await Promise.all([api.binder(), changed ? api.readDoc(doc.path).catch(() => null) : null]);
+  const current = useStore.getState();
+  if (current.project?.root !== s.project.root) return;
+  const reload = changed && current.doc === doc && !current.dirty;
+  if (reload && !next && findNode(binder, doc.path)) throw new Error('Could not reopen this page. Open it again before editing.');
+  s.set({
+    binder,
+    contentStamp: current.contentStamp + 1,
+    storyRevision: current.storyRevision + 1,
+    ...(reload && { doc: next, docVersion: current.docVersion + 1, activeEditor: null, ...(!next && { selected: null }) }),
+    ...(current.split && !findNode(binder, current.split) && { split: null }),
+  });
+}
 
 export function findNode(node: BinderNode | null, path: string): BinderNode | null {
   if (!node) return null;
@@ -99,6 +135,10 @@ export const useStore = create<Store>((set, get) => ({
   sync: { state: 'no-remote' },
   toasts: [],
   settingsOpen: false,
+  studio: false,
+  pendingChat: null,
+  storyLocked: false,
+  storyRevision: 0,
   view: 'editor',
   focusMode: false,
   inspectorOpen: true,
@@ -135,10 +175,10 @@ export const useStore = create<Store>((set, get) => ({
     selectSeq++; // drop any document still loading from the previous project
     set({ project: p, sync: { state: 'no-remote' }, binder: null, selected: null, doc: null, view: 'editor', split: null, search: '', activeEditor: null, board: null });
     if (!p) return;
-    document.title = `${p.settings.name} — GitScribe`;
+    document.title = `${p.settings.name} — ChadGPT`;
     const seq = selectSeq;
     await get().refreshBinder();
-    const first = firstDoc(get().binder);
+    const first = firstDoc(findNode(get().binder, 'Manuscript')) ?? firstDoc(get().binder);
     // Only open the start document if nothing was selected (or a board opened) meanwhile.
     if (first && seq === selectSeq && !get().selected && !get().board) await get().select(first.path, 'doc');
     void get().refreshSync();
@@ -165,11 +205,13 @@ export const useStore = create<Store>((set, get) => ({
       return;
     }
     try {
+      const revision = get().storyRevision;
       let doc = await api.readDoc(path);
       // Anything typed while the new document was loading gets saved first, then re-read so
       // the editor never shows an older copy.
-      if (get().dirty) {
+      if (get().dirty || get().storyRevision !== revision) {
         for (let i = 0; i < 3 && get().dirty; i++) await get().flush();
+        if (get().dirty) return;
         doc = await api.readDoc(path);
       }
       if (seq !== selectSeq) return;
@@ -250,14 +292,15 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
 
-  async runSync() {
+  async runSync(quiet = false) {
+    if (get().sync.state === 'syncing') return;
     await get().flush();
     await settleSaves();
     const docBefore = get().doc;
     set({ sync: { state: 'syncing' } });
     try {
       const res = await api.sync();
-      get().toast(res.message, res.ok ? (res.conflictCopies.length ? 'info' : 'success') : 'error');
+      if (!quiet || res.conflictCopies.length) get().toast(res.message, res.ok ? (res.conflictCopies.length ? 'info' : 'success') : 'error');
       if (res.ok) {
         set({ sync: res.pullRequestUrl ? { state: 'review', url: res.pullRequestUrl } : { state: 'synced' } });
         if (res.pullRequestUrl) void get().refreshSync();
@@ -277,7 +320,7 @@ export const useStore = create<Store>((set, get) => ({
       }
     } catch (e) {
       set({ sync: { state: 'error', message: (e as Error).message } });
-      get().toast((e as Error).message, 'error');
+      if (!quiet) get().toast((e as Error).message, 'error');
     }
   },
 

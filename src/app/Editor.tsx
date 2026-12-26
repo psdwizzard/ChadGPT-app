@@ -16,6 +16,7 @@ export function EditorPane() {
   const selected = useStore((s) => s.selected);
   const focus = useStore((s) => s.focusMode);
   const split = useStore((s) => s.split);
+  const revision = useStore((s) => s.storyRevision);
   if (!doc || selected?.kind !== 'doc') {
     return (
       <main className="main">
@@ -55,7 +56,7 @@ export function EditorPane() {
       {!focus && <Toolbar />}
       <div className={`editor-row ${split && !focus ? 'split' : ''}`}>
         <DocEditor key={String(doc.meta.id)} />
-        {split && !focus && <SplitPane key={split} path={split} />}
+        {split && !focus && <SplitPane key={`${split}:${revision}`} path={split} />}
       </div>
     </main>
   );
@@ -106,9 +107,10 @@ function DocEditor() {
   }, [editor, doc.path, docVersion]);
 
   const locked = doc.meta.status === 'Locked';
+  const storyLocked = useStore((s) => s.storyLocked);
   useEffect(() => {
-    if (editor && !editor.isDestroyed) editor.setEditable(!locked);
-  }, [editor, locked]);
+    if (editor && !editor.isDestroyed) editor.setEditable(!locked && !storyLocked, false);
+  }, [editor, locked, storyLocked]);
 
   const t = docType(doc.meta.type);
   const isMood = t.id === 'moodboard';
@@ -170,8 +172,9 @@ export function TargetBadge({ body, target }: { body: string; target: number }) 
   );
 }
 
-function TitleInput() {
+export function TitleInput() {
   const doc = useStore((s) => s.doc)!;
+  const [original, setOriginal] = useState(doc.meta.title);
   const [value, setValue] = useState(doc.meta.title);
   useEffect(() => setValue(doc.meta.title), [doc.meta.title]);
   return (
@@ -179,13 +182,17 @@ function TitleInput() {
       className="doc-title"
       value={value}
       placeholder="Untitled"
+      aria-label="Page title"
+      readOnly={doc.meta.status === 'Locked'}
+      onFocus={() => setOriginal(doc.meta.title)}
       onChange={(e) => {
         setValue(e.target.value);
         useStore.getState().setMeta({ title: e.target.value });
       }}
       onBlur={() => {
         // Renaming the file happens once, when the writer leaves the title field.
-        if (value.trim()) void useStore.getState().renameSelected(value);
+        if (value.trim() && original !== value) void useStore.getState().renameSelected(value);
+        else if (!value.trim()) useStore.getState().setMeta({ title: original });
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {

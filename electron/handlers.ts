@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import * as P from '../core/project';
 import * as G from '../core/git';
 import * as S from '../core/sync';
+import { listProjects } from '../core/story/projects';
 import { importImage } from '../core/images';
 import { parseDoc } from '../core/doc';
 import * as C from '../core/comments';
@@ -22,7 +23,7 @@ let lastSyncFailure: Extract<SyncState, { state: 'offline' | 'error' }> | null =
 // Every git operation runs one at a time: an auto-commit must never land in the middle of a
 // sync (it would commit a half-merged working tree).
 let gitChain: Promise<unknown> = Promise.resolve();
-function gitLocked<T>(fn: () => Promise<T>): Promise<T> {
+export function gitLocked<T>(fn: () => Promise<T>): Promise<T> {
   const run = gitChain.then(fn, fn);
   gitChain = run.catch(() => undefined);
   return run;
@@ -30,6 +31,11 @@ function gitLocked<T>(fn: () => Promise<T>): Promise<T> {
 
 export function currentRoot() {
   return root;
+}
+
+/** An isolated run (tests, the installer check) must never touch the real Documents. */
+export function documentsDir() {
+  return process.env.GITSCRIBE_USER_DATA ? path.join(app.getPath('userData'), 'Documents') : app.getPath('documents');
 }
 
 function need(): string {
@@ -41,7 +47,7 @@ function author() {
   return config.get().author ?? { name: 'GitScribe Writer', email: 'writer@gitscribe.local' };
 }
 
-async function openAt(dir: string) {
+export async function openAt(dir: string) {
   if (!(await P.isProject(dir))) throw new Error('That folder is not a GitScribe project.');
   root = dir;
   lastSyncFailure = null;
@@ -92,6 +98,10 @@ export const handlers = {
   },
 
   // ---- projects
+  /** Every project with its chats, for the sidebar. */
+  async projects() {
+    return listProjects(config.get().recent, path.join(documentsDir(), 'ChadGPT'));
+  },
   async openProjectDialog() {
     const r = await dialog.showOpenDialog(win(), { title: 'Open a GitScribe project', properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
@@ -374,6 +384,13 @@ export const handlers = {
 };
 
 export type Api = typeof handlers;
+
+/** Last backup before the app closes. Work is already committed, so a failure only waits for next time. */
+export async function backUpOnQuit() {
+  if (!root) return;
+  const { remote, target } = await S.connection(root);
+  if (remote && !target.pullRequest && config.getToken()) await handlers.sync();
+}
 
 /** Called on a timer and when the window loses focus. */
 export async function autoCommit() {
