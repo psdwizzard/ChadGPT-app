@@ -45,6 +45,17 @@ export function useProjectDocs(active = true) {
   return cache;
 }
 
+/** Every document, with the open page as it is on screen rather than as last saved. */
+export function useDocsByPath() {
+  const { docs } = useProjectDocs();
+  const doc = useStore((s) => s.doc);
+  return useMemo(() => {
+    const byPath = new Map<string, LinkDoc>(docs?.map((d) => [d.path, d]));
+    if (doc) byPath.set(doc.path, doc);
+    return byPath;
+  }, [docs, doc]);
+}
+
 /** The link index, with the open document's unsaved text taken into account. */
 export function useLinkIndex(active = true) {
   const { index, docs } = useProjectDocs(active);

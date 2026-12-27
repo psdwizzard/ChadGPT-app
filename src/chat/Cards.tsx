@@ -4,6 +4,7 @@ import { api } from '../app/api';
 import { assetUrl } from '../app/paths';
 import { useStore } from '../app/store';
 import { Icon } from './Icon';
+import { PictureFor } from './Picture';
 import { report, type Session, type Thread } from './session';
 
 export function Spend({ request, session }: { request: SpendRequest; session: Session }) {
@@ -88,6 +89,7 @@ function Change({ change, messageId, thread, session }: { change: StoryChange; m
     {media && !change.undone && (/\.(mp4|webm|mov)$/i.test(src) ? <video controls src={src} /> : /\.(wav|mp3|m4a|ogg|flac)$/i.test(src) ? <audio controls src={src} /> : <img loading="lazy" src={src} alt={change.title} />)}
     {!change.undone && <div className="change-actions">
       <button disabled={busy} onClick={() => void apply(false)}>Undo</button>
+      {change.docType === 'image' && media && <PictureFor image={change.path} onDone={() => session.use.setState({ showBook: true })} />}
       {idea && <button className="accept" disabled={busy} onClick={() => void apply(true)}>Accept</button>}
     </div>}
   </div>;

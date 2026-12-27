@@ -3,7 +3,7 @@ import { adventureMap } from '../../core/adventure';
 import type { BrainTool, ToolCallContext } from '../../core/contract';
 import { DOC_TYPES } from '../../core/doctypes';
 import { section } from '../../core/story';
-import { connect, create, edit } from './changes';
+import { connect, create, edit, setPicture } from './changes';
 import { buildSheets, importText, readSource } from './importer';
 import type { Organizer, Origin } from './organizer';
 import type { StoryStore } from './storage';
@@ -109,6 +109,8 @@ export function writerTools(store: StoryStore, organizer: Organizer): BrainTool[
       { pages: z.array(z.strictObject({ path, ending: z.boolean().optional(),
         choices: z.array(z.strictObject({ text: oneLine.describe('What the reader decides, e.g. Follow the light'), to: path.optional() })).max(12) })).min(1).max(40) },
       (p, call) => connect(store, call, p.pages)),
+    tool('set_picture', 'Show a picture at the top of a person’s, place’s or object’s sheet. image is a file already in the story, starting with assets/: a picture the writer attached or one saved from fal. The sheet must exist; the organizer makes sheets.',
+      { path, image: z.string().min(1).max(1024) }, (p, call) => setPicture(store, call, p)),
     tool('write_prose', 'Append prose as a new paragraph, or write an empty document. Replacing a whole nonempty document requires its exact current Markdown as expected and the writer’s permission. Prefer replace_passage for local edits.',
       { path, mode: z.enum(['append', 'replace']), text: prose.min(1), expected: prose.optional(), summary },
       (p, call) => edit(store, call, { kind: 'write', ...p })),

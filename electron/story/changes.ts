@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { diffChars } from 'diff';
 import { pageChoices, inBook, type Choice } from '../../core/adventure';
 import { newId, parseDoc, serializeDoc, slugify } from '../../core/doc';
-import { docType } from '../../core/doctypes';
-import { atomicWrite, createDoc, FOLDER_META, saveDoc, trashNode } from '../../core/project';
+import { docType, pictureField } from '../../core/doctypes';
+import { linkFromDoc } from '../../core/images';
+import { atomicWrite, createDoc, FOLDER_META, IMAGE_EXT, saveDoc, trashNode } from '../../core/project';
 import { section } from '../../core/story';
 import type { StoryChange, ToolCallContext } from '../../core/contract';
 import type { DocMeta } from '../../core/types';
@@ -21,7 +22,8 @@ type Edit = { path: string; summary: string } & (
 type Fact = { text: string; asOf?: string; bullet: string; header: boolean };
 type Patch = { at: number; before: string; replacement: string; fact?: Fact };
 type Paths = { choices: Choice[]; ending: boolean };
-type Undo = { kind: 'file'; hash: string } | { kind: 'paths'; docId: string; before: Paths; after: Paths } | {
+type Undo = { kind: 'file'; hash: string } | { kind: 'paths'; docId: string; before: Paths; after: Paths } |
+  { kind: 'picture'; docId: string; field: string; before?: string; after: string } | {
   kind: 'text'; docId?: string; body: string; at: number; length: number; before: string; fact?: Fact;
 };
 const edited = 'That part has changed since Chad wrote it. Nothing was changed.';
@@ -45,12 +47,12 @@ async function digest(file: string) {
   return hash.digest('hex');
 }
 
-/** A new page that has since been connected to others is still the page Chad wrote. */
+/** A new page that has since been connected to others, or given a picture, is still the page Chad wrote. */
 async function untouched(file: string, hash: string) {
   if (await digest(file) === hash) return true;
   if (!file.endsWith('.md')) return false;
   const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
-  return createHash('sha256').update(serializeDoc({ ...meta, choices: undefined, ending: undefined }, body)).digest('hex') === hash;
+  return createHash('sha256').update(serializeDoc({ ...meta, choices: undefined, ending: undefined, portrait: undefined, image: undefined }, body)).digest('hex') === hash;
 }
 
 export async function rememberAsset(store: StoryStore, change: StoryChange) {
@@ -226,6 +228,30 @@ export async function connect(store: StoryStore, call: ToolCallContext,
   return results;
 }
 
+/** Show a picture that is already in the story at the top of a sheet. */
+export async function setPicture(store: StoryStore, call: ToolCallContext, input: { path: string; image: string }) {
+  return store.ctx.writeStory(async root => {
+    if (root !== store.root) throw new Error('The story has changed.');
+    call.signal.throwIfAborted();
+    const { path: rel, meta: { type } } = (await store.index.refresh()).get(input.path);
+    const field = pictureField(type);
+    if (!field) throw new Error('Only sheets such as people, places and objects have a picture.');
+    if (!input.image.startsWith('assets/') || !IMAGE_EXT.has(path.extname(input.image).toLowerCase())) throw new Error('Choose a picture file in assets.');
+    await fs.access(await projectPath(root, input.image)).catch(() => { throw new Error('That picture is not in the story.'); });
+    const file = await projectPath(root, rel);
+    const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
+    if (meta.status === 'Locked') throw new Error(`${meta.title} is locked. The writer must unlock it first.`);
+    const before = typeof meta[field] === 'string' && meta[field] ? meta[field] : undefined;
+    const after = linkFromDoc(rel, input.image);
+    if (before === after) return { paths: [], value: { status: 'already set' } };
+    const change: StoryChange = { id: newId(), kind: 'edited', path: rel, title: meta.title, docType: meta.type, summary: before ? 'Changed the picture' : 'Added a picture', certainty: 'canon' };
+    await remember(root, change, { kind: 'picture', docId: meta.id, field, before, after });
+    await atomicWrite(file, serializeDoc({ ...meta, [field]: after }, body));
+    call.addChange(change);
+    return { paths: [rel], change, value: { status: 'saved' } };
+  });
+}
+
 /** Map the original interval through unrelated edits. An edit inside it is a conflict,
  * even if an identical phrase remains elsewhere in the document. */
 function locate(saved: string, current: string, at: number, length: number) {
@@ -302,6 +328,10 @@ export async function cardAction(store: StoryStore, chatId: string, messageId: s
       const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
       if (accept || meta.id !== undo.docId || meta.status === 'Locked' || !samePaths(pathsOf(meta), undo.after)) throw new Error(edited);
       await atomicWrite(file, serializeDoc({ ...meta, choices: undo.before.choices, ending: undo.before.ending || undefined }, body));
+    } else if (undo.kind === 'picture') {
+      const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
+      if (accept || meta.id !== undo.docId || meta.status === 'Locked' || meta[undo.field] !== undo.after) throw new Error(edited);
+      await atomicWrite(file, serializeDoc({ ...meta, [undo.field]: undo.before }, body));
     } else {
       const raw = await fs.readFile(file, 'utf8');
       const { meta, body } = parseDoc(raw);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ProjectSearch, parseQuery, plainSearchText } from '../core/search';
+import { findPages, ProjectSearch, parseQuery, plainSearchText } from '../core/search';
 
 const docs = [
   { path: 'Characters/mira.md', meta: { id: '1', type: 'character', title: 'Mira Vale', status: 'Draft', tags: ['act1', 'ally'], synopsis: 'A scout who maps the drowned city.' }, body: 'Mira carries a brass lantern everywhere.' },
@@ -37,6 +37,33 @@ describe('search', () => {
   it('cleans filtered search synopsis, including escaped wiki links', () => {
     const [hit] = new ProjectSearch([{ path: 'Quests/key.md', meta: { id: '5', type: 'quest', title: 'Key', synopsis: 'Find \\[\\[The Warden|the guard\\]\\]. <<if $ready>>' }, body: '' }]).search('type:quest');
     expect(hit.snippet).toBe('Find the guard.');
+  });
+});
+
+describe('looking something up in the story', () => {
+  const page = (title: string, body: string, meta = {}) => ({ path: `${title}.md`, meta: { id: title, type: 'text', title, ...meta }, body });
+  const story = [
+    page('One', 'Ted started **the car**. Ted’s hands shook. "Go," said Ted. Ted drove. A tide came in.'),
+    page('Two', 'Nobody saw [[Ted Vance|him]]. The car was gone (again).'),
+    page('Ted Vance', 'A driver.', { type: 'character', role: 'Getaway man', relationships: ['Ada: sister'] }),
+  ];
+  const paths = (q: string) => findPages(story, q).map((h) => h.path);
+  it('matches the start of words only, counts every match, and puts the page of that name first', () => {
+    const hits = findPages(story, 'ted');
+    expect(hits.map((h) => [h.path, h.total])).toEqual([['Ted Vance.md', 0], ['One.md', 4]]);
+    expect(hits[1].passages.map((p) => p.match + p.after.slice(0, 8))).toEqual(['Ted started', "Ted's hands", 'Ted. Ted dr']);
+  });
+  it('finds an exact phrase through formatting and either kind of quote', () => {
+    expect(findPages(story, 'the  CAR')[0]).toMatchObject({ path: 'One.md', total: 1, terms: ['the CAR'] });
+    expect(paths("ted's hands")).toEqual(['One.md']);
+    expect(paths('(again)')).toEqual(['Two.md']);
+  });
+  it('needs every word, looks at what is on the sheet, and copes with nothing', () => {
+    expect(paths('car nobody')).toEqual(['Two.md']);
+    expect(paths('getaway')).toEqual(['Ted Vance.md']);
+    expect(paths('sister')).toEqual(['Ted Vance.md']);
+    expect(paths('   ')).toEqual([]);
+    expect(paths('.*')).toEqual([]);
   });
 });
 

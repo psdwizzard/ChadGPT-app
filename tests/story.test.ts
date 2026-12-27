@@ -406,6 +406,34 @@ it('restores a deletion in place and undoes a new document without touching anot
   await expect(readDoc(root, note.path)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('puts an attached picture on a sheet, refuses anything that is not one, and takes it back', async () => {
+  const { id } = await app.api.createChat();
+  const ada = await createDoc(root, 'Characters', 'character', 'Ada');
+  await fs.mkdir(path.join(root, 'assets'), { recursive: true });
+  for (const name of ['ada.png', 'new ada.png']) await fs.writeFile(path.join(root, 'assets', name), 'pixels');
+  run = async function* (turn) {
+    const c = await client(turn);
+    await tool(c, 'set_picture', { path: 'Manuscript/start-here.md', image: 'assets/ada.png' }, /Only sheets/);
+    await tool(c, 'set_picture', { path: ada.path, image: 'assets/gone.png' }, /not in the story/);
+    await tool(c, 'set_picture', { path: ada.path, image: 'gitscribe.json' }, /picture file/);
+    await tool(c, 'set_picture', { path: ada.path, image: 'assets/../../out.png' }, /.+/);
+    expect(await tool(c, 'set_picture', { path: ada.path, image: 'assets/ada.png' })).toEqual({ status: 'saved' });
+    expect(await tool(c, 'set_picture', { path: ada.path, image: 'assets/ada.png' })).toEqual({ status: 'already set' });
+    await tool(c, 'set_picture', { path: ada.path, image: 'assets/new ada.png' });
+    await c.close();
+    yield { type: 'done' };
+  };
+  const { reply } = await send(id, 'Use this picture for Ada');
+  expect(reply.changes!.map((c) => c.summary)).toEqual(['Added a picture', 'Changed the picture']);
+  const portrait = async () => (await readDoc(root, ada.path)).meta.portrait;
+  expect(await portrait()).toBe('../assets/new%20ada.png');
+  await expect(app.api.undoChange(id, reply.id, reply.changes![0].id)).rejects.toThrow('changed');
+  await app.api.undoChange(id, reply.id, reply.changes![1].id);
+  expect(await portrait()).toBe('../assets/ada.png');
+  await app.api.undoChange(id, reply.id, reply.changes![0].id);
+  expect(await portrait()).toBeUndefined();
+});
+
 it('lets Chad write and connect an adventure, tells both agents its shape, and undoes choices one page at a time', async () => {
   const { id } = await app.api.createChat();
   const start = await createDoc(root, 'Manuscript', 'scene', 'Cave mouth');

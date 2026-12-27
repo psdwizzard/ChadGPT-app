@@ -145,6 +145,9 @@ export function docType(id: string | undefined): DocType {
   return DOC_TYPE_MAP[id ?? 'text'] ?? DOC_TYPE_MAP.text;
 }
 
+/** Where a sheet keeps its main picture, if it has one: a person's portrait, a place's image. */
+export const pictureField = (type: string) => docType(type).fields.find((f) => f.kind === 'image')?.key;
+
 /** Top-level folders created for every new project, in binder order. */
 export const DEFAULT_FOLDERS = [
   'Concept', 'Narrative', 'Manuscript', 'Characters', 'World', 'Dialogue', 'Quests', 'Strings', 'Docs', 'Ideas', 'Research',

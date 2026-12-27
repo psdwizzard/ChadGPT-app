@@ -6,22 +6,17 @@ import type { CompileFormat } from '../../core/compile';
 import type { Doc } from '../../core/types';
 import { api } from '../app/api';
 import { flushEditors, useStore } from '../app/store';
-import { useProjectDocs } from '../app/useProjectDocs';
+import { useDocsByPath } from '../app/useProjectDocs';
 import { AdventureMap } from './AdventureMap';
 import { bookPages } from './Book';
 import { Icon } from './Icon';
 import { report } from './session';
 
-/** The whole book in order, with the open page as it is on screen rather than as last saved. */
+/** The whole book in order. */
 function useBook() {
-  const { docs } = useProjectDocs();
+  const docs = useDocsByPath();
   const binder = useStore((s) => s.binder);
-  const doc = useStore((s) => s.doc);
-  return useMemo(() => {
-    const byPath = new Map(docs?.map((d) => [d.path, d]));
-    if (doc) byPath.set(doc.path, doc);
-    return bookPages(binder).Book.flatMap((p) => byPath.get(p.path) ?? []);
-  }, [docs, binder, doc]);
+  return useMemo(() => bookPages(binder).Book.flatMap((p) => docs.get(p.path) ?? []), [docs, binder]);
 }
 
 export function useAdventure() {

@@ -241,3 +241,56 @@ it('builds the adventure on the map: write in a page, move it, draw, rename and 
   await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
 });
+
+it('shows a picture on a person, finds people and chapters by any words, and jumps to the match', async () => {
+  const sheet = path.join(base, 'data/Documents/ChadGPT/The Cave/Characters/ada-reyes.md');
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  await page.getByRole('button', { name: 'New person' }).first().click();
+  await page.locator('form.modal input.field').fill('Ada Reyes');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Add a picture' }).waitFor();
+  const png = fs.readFileSync(path.resolve('docs/images/chad.png')).toString('base64');
+  await page.locator('.sheet-picture button').evaluate((el, data) => {
+    const files = new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'Ada.png', { type: 'image/png' }));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }));
+  }, png);
+  const picture = page.locator('.sheet-picture img');
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => fs.readFileSync(sheet, 'utf8')).toContain('portrait: ../assets/ada.png');
+  expect(await page.locator('.book-pane .ProseMirror img').count()).toBe(0);
+  await shot('8-picture');
+
+  await page.locator('.book-pane .ProseMirror').click();
+  await page.keyboard.press('Control+End');
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Enter');
+  await page.keyboard.type('She was humming when they found her.');
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.type('hum');
+  const results = page.getByRole('region', { name: 'Search results' });
+  await results.getByRole('region', { name: 'Book results' }).getByText('The beginning').waitFor();
+  const person = results.getByRole('region', { name: 'People results' });
+  await expect.poll(() => person.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await shot('9-search');
+  await person.locator('.line').click();
+  await picture.waitFor();
+  const found = () => page.evaluate(() => [...(CSS.highlights.get('found') ?? [])].map((r) => {
+    const box = (r as Range).getBoundingClientRect();
+    return { text: r.toString(), seen: box.top > 0 && box.bottom < window.innerHeight };
+  }));
+  await expect.poll(found).toEqual([{ text: 'hum', seen: true }]);
+  // The match is marked, not selected, so typing cannot wipe it out.
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+
+  await page.getByRole('button', { name: 'Results' }).click();
+  await page.locator('#book-search').fill('Reyez');
+  await results.getByText('These are close').waitFor();
+  await page.keyboard.press('Enter');
+  await picture.waitFor();
+  await page.getByRole('button', { name: 'Close search' }).click();
+  expect(await found()).toEqual([]);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Add a picture' }).waitFor();
+  await expect.poll(() => fs.readFileSync(sheet, 'utf8')).not.toContain('portrait');
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { EditorContent, type Editor } from '@tiptap/react';
 import type { BinderNode, Doc } from '../../core/types';
 import type { PassageRef } from '../../core/contract';
@@ -14,6 +15,8 @@ import { report, type Session, type Thread } from './session';
 import { ReadingBar, ReadPassage } from './Playback';
 import { AdventureBar, Choices, useAdventure, type AdventureView } from './Adventure';
 import { isFrontMatter } from '../../core/adventure';
+import { Found, type Jump, showMatch } from './BookSearch';
+import { Picture } from './Picture';
 
 const sections = {
   Book: { label: 'chapter', type: 'text' }, People: { label: 'person', type: 'character' },
@@ -54,6 +57,11 @@ export function Book({ session }: { session: Session }) {
   const index = list.findIndex((p) => p.path === path);
   const adventure = useAdventure() && tab === 'Book';
   const [view, setView] = useState<AdventureView>();
+  const [query, setQuery] = useState<string>();
+  /** The results are in place of the page. Opening one brings the page back and keeps the search. */
+  const [listing, setListing] = useState(false);
+  const [jump, setJump] = useState<Jump>();
+  const searching = query !== undefined && listing && !!query.trim();
   const { type } = sections[tab];
   const label = adventure ? 'page' : sections[tab].label;
   const select = useStore((s) => s.select);
@@ -61,6 +69,26 @@ export function Book({ session }: { session: Session }) {
   useEffect(() => {
     if (index < 0 && list.length) void select(list[0].path, 'doc');
   }, [index, list, select]);
+
+  function closeSearch() {
+    setQuery(undefined);
+    setJump(undefined);
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f' || document.querySelector('.modal')) return;
+      e.preventDefault();
+      // At once, or the first letters typed would be selected and lost.
+      flushSync(() => {
+        session.use.setState({ showBook: true });
+        setQuery((q) => q ?? '');
+        setListing(true);
+      });
+      document.querySelector<HTMLInputElement>('#book-search')!.select();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [session]);
 
   function caption() {
     if (tab !== 'Book') return tab;
@@ -79,21 +107,40 @@ export function Book({ session }: { session: Session }) {
     } catch (error) { report(error); }
   }
 
-  const page = index >= 0 && <BookPage key={path} adventure={adventure} caption={caption()} thread={thread} session={session} onAsk={() => setView(undefined)} />;
+  const page = index >= 0 && <BookPage key={path} adventure={adventure} caption={caption()} thread={thread} session={session} jump={jump?.path === path ? jump : undefined} onAsk={() => setView(undefined)} />;
   return (
     <section className="book-pane" aria-label="Story" inert={locked}>
       <nav className="book-tabs drag-bar" aria-label="Story sections">
         {tabs.map((t) => <button key={t} aria-pressed={tab === t} onClick={() => {
+          setListing(false);
           if (selected) setRemember({ ...remember, [selected]: path });
           const next = pages[t].find((p) => p.path === remember[t]) ?? pages[t][0];
           setEmpty(next ? undefined : t);
           if (next) void select(next.path, 'doc');
         }}>{t}</button>)}
         <button className="icon-btn" title={`New ${label}`} onClick={add}><Icon name="plus" /></button>
+        <button className="icon-btn" title="Search your story" aria-pressed={query !== undefined} onClick={() => {
+          if (query !== undefined) return closeSearch();
+          setQuery('');
+          setListing(true);
+        }}><Icon name="search" /></button>
         <button className="icon-btn narrow-only" title="Back to chat" onClick={() => session.use.setState({ showBook: false })}><Icon name="close" /></button>
       </nav>
-      {adventure && <AdventureBar view={view} setView={setView} editor={page} />}
-      {index >= 0 ? <>
+      {query !== undefined && <div className="book-search">
+        <Icon name="search" />
+        <input autoFocus id="book-search" type="search" placeholder="Find a name, a place or any words" aria-label="Search your story" value={query}
+          onFocus={() => setListing(true)} onChange={(e) => { setQuery(e.target.value); setListing(true); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeSearch();
+            else if (e.key === 'Enter') document.querySelector<HTMLButtonElement>('.found button')?.click();
+          }} />
+        {!listing && query.trim() && <button className="btn ghost" onClick={() => setListing(true)}>Results</button>}
+        <button className="icon-btn" title="Close search" onClick={closeSearch}><Icon name="close" /></button>
+      </div>}
+      {adventure && !searching && <AdventureBar view={view} setView={setView} editor={page} />}
+      {searching ? <Found query={query} pages={pages} open={(next) => {
+        void select(next.path, 'doc').then(() => { setListing(false); setJump(next); });
+      }} /> : index >= 0 ? <>
         <div className="page-nav">
           <button className="icon-btn" title={`Previous ${label}`} disabled={!index} onClick={() => void select(list[index - 1].path, 'doc')}><Icon name="left" /></button>
           <label>{list[index].title}<Icon name="down" size={14} />
@@ -112,7 +159,7 @@ export function Book({ session }: { session: Session }) {
   );
 }
 
-function BookPage({ caption, adventure, thread, session, onAsk }: { caption: string; adventure: boolean; thread?: Thread; session: Session; onAsk: () => void }) {
+function BookPage({ caption, adventure, thread, session, jump, onAsk }: { caption: string; adventure: boolean; thread?: Thread; session: Session; jump?: Jump; onAsk: () => void }) {
   const doc = useStore((s) => s.doc)!;
   const version = useStore((s) => s.docVersion);
   const locked = doc.meta.status === 'Locked';
@@ -124,12 +171,16 @@ function BookPage({ caption, adventure, thread, session, onAsk }: { caption: str
   useLayoutEffect(() => {
     if (editor && !editor.isDestroyed) editor.setEditable(!locked && !storyLocked, false);
   }, [editor, locked, storyLocked]);
+  useEffect(() => {
+    if (editor && jump) return showMatch(editor, jump);
+  }, [editor, jump]);
   return <>
     <DropZone editor={editor} docPath={doc.path}>
       <div className={`page${adventure ? ' adventure' : ''}`}>
         <div className="page-label">{caption}</div>
         <TitleInput />
         <div className="page-rule" />
+        <Picture doc={doc} locked={locked || storyLocked} />
         <EditorContent editor={editor} />
         {adventure && !isFrontMatter(doc.meta.title) && <Choices doc={doc} locked={locked || storyLocked} />}
         {editor && !storyLocked && <Selection editor={editor} doc={doc} thread={thread} session={session} onAsk={onAsk} />}

@@ -18,6 +18,8 @@ You need a ChatGPT or Claude account. ChadGPT walks you through signing in.
 - **Adventure books.** Give any page choices and the reader decides what happens next. Lay out the paths on a map, write each
   page beside it, play it, then share it as a web page or a numbered book to print.
 - **Open from GitHub.** Pick up a story you already have there: a Manuscript folder of .md files is enough.
+- **Search.** Look up any name or words across the book, people, places and notes. It runs on your computer and uses no AI.
+- **Pictures on people and places.** Add your own, or put one Chad made on their page.
 - **Undo.** Every change Chad makes has an Undo button.
 - **Reads aloud.** The voices run on your computer, with no account and no internet.
 - **Pictures, video and sound** through [fal](https://fal.ai), if you connect it. It asks before spending.
