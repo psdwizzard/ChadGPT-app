@@ -131,11 +131,12 @@ export class Session {
       void api.filingStatus().then((filing) => this.use.setState({ filing }), report);
       chats.sort((a, b) => b.updatedAt - a.updatedAt);
       this.use.setState({ chats });
-      const wanted = useStore.getState().pendingChat;
-      useStore.getState().set({ pendingChat: null });
+      const { pendingChat: wanted, pendingDraft } = useStore.getState();
+      useStore.getState().set({ pendingChat: null, pendingDraft: null });
       const first = chats.find((c) => c.id === wanted) ?? chats.find((c) => !c.archived);
       if (first && wanted !== 'new') this.open(first.id);
       else await this.create();
+      if (pendingDraft) this.use.getState().current?.edit({ text: pendingDraft });
     } catch (error) {
       this.use.setState({ failed: true });
       report(error);

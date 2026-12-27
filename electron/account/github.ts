@@ -1,6 +1,7 @@
-import type { ModuleContext } from '../../core/contract';
+import type { GitHubStory, ModuleContext } from '../../core/contract';
 import { BRANCH } from '../../core/git';
 import { configure, connection } from '../../core/sync';
+import { projectKind } from '../../core/project';
 import { existingLogin, existingToken } from './existing';
 import { beginLogin, type Login } from './login';
 
@@ -28,6 +29,19 @@ async function request<T>(url: string, signal: AbortSignal, token: string, body?
 }
 
 class SignInRequired extends Error {}
+
+type RepoPage = { data?: { viewer: { repositories: {
+  pageInfo: { hasNextPage: boolean; endCursor: string };
+  nodes: ({ nameWithOwner: string; pushedAt: string | null; isArchived: boolean; viewerPermission: string;
+    defaultBranchRef: { name: string; target: { tree?: { entries: { name: string }[] } } } | null } | null)[];
+} } } };
+
+// The top-level names are enough to tell a story from anything else, in one request for 50 repositories.
+const reposQuery = `query($after: String) { viewer { repositories(first: 50, after: $after, orderBy: { field: PUSHED_AT, direction: DESC },
+  affiliations: [OWNER, COLLABORATOR], ownerAffiliations: [OWNER, COLLABORATOR]) {
+  pageInfo { hasNextPage endCursor }
+  nodes { nameWithOwner pushedAt isArchived viewerPermission defaultBranchRef { name target { ... on Commit { tree { entries { name } } } } } }
+} } }`;
 
 export function github(ctx: ModuleContext) {
   const lifetime = new AbortController();
@@ -77,6 +91,28 @@ export function github(ctx: ModuleContext) {
       ctx.secrets.set('github', null);
       await attempt?.cancel();
       return signedOut;
+    },
+    async githubStories() {
+      const token = ctx.secrets.get('github');
+      if (!token) throw new SignInRequired('Sign in to GitHub first.');
+      const stories: GitHubStory[] = [];
+      let after: string | undefined;
+      // The newest 200. GitHub needs seconds for each page, and a book in progress is near the top.
+      for (let page = 0; page < 4; page++) {
+        const { data } = await request<RepoPage>('https://api.github.com/graphql', lifetime.signal, token, { query: reposQuery, variables: { after } });
+        if (!data) throw new Error('GitHub couldn’t list your projects. Please try again.');
+        const { nodes, pageInfo } = data.viewer.repositories;
+        for (const repo of nodes) {
+          if (!repo || repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission)) continue;
+          stories.push({
+            repo: repo.nameWithOwner, branch: repo.defaultBranchRef?.name ?? BRANCH, updatedAt: Date.parse(repo.pushedAt ?? '') || 0,
+            kind: projectKind(repo.defaultBranchRef?.target.tree?.entries.map((e) => e.name) ?? []),
+          });
+        }
+        if (!pageInfo.hasNextPage) break;
+        after = pageInfo.endCursor;
+      }
+      return stories;
     },
     async createStoryRepo(name: string) {
       const root = ctx.root();

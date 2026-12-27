@@ -227,6 +227,16 @@ export interface VoiceApi {
   speechUrl(text: string, voiceId: string): Promise<string>;
 }
 
+/** A repository on GitHub, as something to write in. */
+export type GitHubStory = {
+  /** owner/name */
+  repo: string;
+  branch: string;
+  updatedAt: number;
+  /** A story, room for one, or files of some other kind. */
+  kind: 'story' | 'empty' | 'other';
+};
+
 export interface AccountApi {
   githubStatus(): Promise<GitHubStatus>;
   startGitHubSignIn(): Promise<DeviceCode>;
@@ -237,6 +247,10 @@ export interface AccountApi {
   signOutGitHub(): Promise<GitHubStatus>;
   /** Creates a PRIVATE repo for the open story and points sync at it. */
   createStoryRepo(name: string): Promise<{ url: string; target: SyncTarget }>;
+  /** The newest repositories the writer owns or was invited to, and can save to. */
+  githubStories(): Promise<GitHubStory[]>;
+  /** Opens the copy on this computer, or downloads one into Documents/ChadGPT and starts a story if it is empty. */
+  openGitHubStory(story: Pick<GitHubStory, 'repo' | 'branch'>): Promise<{ root: string }>;
   getPrefs(): Promise<ChadPrefs>;
   setPrefs(patch: Partial<ChadPrefs>): Promise<ChadPrefs>;
   /** Creates a story in Documents/ChadGPT without asking for a folder, and opens it. */

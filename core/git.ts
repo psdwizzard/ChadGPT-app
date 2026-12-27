@@ -8,6 +8,7 @@ import http from 'isomorphic-git/http/node';
 import YAML from 'yaml';
 import { parseDoc, serializeDoc, newId } from './doc';
 import { mergeChatInfo, unionMessages } from './story/history';
+import { projectKind } from './project';
 import type { HistoryEntry, SyncResult, SyncState } from './types';
 
 export type Author = { name: string; email: string };
@@ -199,7 +200,7 @@ export async function sync(dir: string, author: Author, token?: string): Promise
     const remote = await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${BRANCH}` }).catch(() => null);
     if (remote) {
       const files = await git.listFiles({ fs, dir, ref: remote });
-      if (!files.includes('gitscribe.json') && files.some(p => p !== '.gitkeep')) {
+      if (projectKind(files) === 'other') {
         return { ...result, message: 'This repository contains other files. Choose a dedicated project folder in Settings.' };
       }
     }

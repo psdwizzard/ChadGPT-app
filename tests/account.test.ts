@@ -4,8 +4,10 @@ import path from 'node:path';
 import type * as ChildProcess from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFS, type AccountApi, type Module, type ModuleContext } from '../core/contract';
+import git from 'isomorphic-git';
+import { GitHub } from '../core/github';
 import { readBinder, readDoc, readSettings } from '../core/project';
-import { connection } from '../core/sync';
+import { connection, syncProject } from '../core/sync';
 import { createAccountModule } from '../electron/account';
 import * as installer from '../electron/account/install';
 
@@ -19,6 +21,7 @@ vi.mock('node:child_process', async importOriginal => {
 let dataDir: string;
 let account: Module<AccountApi>;
 let root: string | null;
+let projects: { root: string }[];
 const open = vi.fn(async (_url: string) => {});
 const secrets = new Map<string, string>();
 const http = vi.fn<typeof fetch>();
@@ -26,6 +29,7 @@ const http = vi.fn<typeof fetch>();
 beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'account-test-'));
   root = null;
+  projects = [];
   secrets.clear();
   open.mockClear();
   vi.stubGlobal('fetch', http.mockReset());
@@ -38,7 +42,7 @@ beforeEach(async () => {
     prefs: { get: () => prefs, set: patch => prefs = { ...prefs, ...patch } },
     gitLocked: fn => fn(), writeStory: async () => { throw new Error('No open story to edit'); },
   };
-  account = createAccountModule(ctx, { documentsDir: dataDir, openStory: async dir => { root = dir; } });
+  account = createAccountModule(ctx, { documentsDir: dataDir, projects: async () => projects, openStory: async dir => { root = dir; } });
 });
 
 afterEach(async () => {
@@ -191,6 +195,88 @@ it('only points sync at a confirmed private GitHub backup', async () => {
   expect(result.url).toBe(url);
   expect(await connection(root)).toEqual({ remote: url, target: { branch: 'main', folder: '', pullRequest: false } });
   await expect(api.createStoryRepo('Other')).rejects.toThrow('already');
+});
+
+/** A repository on GitHub, as its files. Only the network is replaced: commits and merges are real. */
+function remote(files: Record<string, string>) {
+  const blobs = new Map<string, Buffer>();
+  vi.spyOn(GitHub.prototype, 'read').mockImplementation(async () => {
+    const tree = new Map<string, string>();
+    for (const [name, text] of Object.entries(files)) {
+      const { oid } = await git.hashBlob({ object: Buffer.from(text) });
+      tree.set(name, oid);
+      blobs.set(oid, Buffer.from(text));
+    }
+    return { head: 'abc', files: tree };
+  });
+  vi.spyOn(GitHub.prototype, 'blob').mockImplementation(async oid => blobs.get(oid)!);
+  vi.spyOn(GitHub.prototype, 'publish').mockImplementation(async (_branch, _head, changes) => {
+    for (const [name, bytes] of changes) {
+      if (bytes) files[name] = Buffer.from(bytes).toString();
+      else delete files[name];
+    }
+    return 'published';
+  });
+  return files;
+}
+
+it('lists what can be written in, and tells stories from empty and unrelated repositories', async () => {
+  await expect(account.api.githubStories()).rejects.toThrow('Sign in');
+  secrets.set('github', 'fake-token');
+  const repo = (name: string, entries: string[] | null, more = {}) => ({ nameWithOwner: name, pushedAt: '2026-01-02T00:00:00Z', isArchived: false, viewerPermission: 'ADMIN',
+    defaultBranchRef: entries && { name: 'master', target: { tree: { entries: entries.map(entry => ({ name: entry })) } } }, ...more });
+  const page = (nodes: unknown[], endCursor: string | null) => Response.json({ data: { viewer: { repositories: { nodes, pageInfo: { hasNextPage: !!endCursor, endCursor } } } } });
+  http.mockResolvedValueOnce(page([repo('me/app-made', ['gitscribe.json', 'Manuscript']), repo('me/by-hand', ['Manuscript', 'art']), null,
+    repo('me/old', ['Manuscript'], { isArchived: true }), repo('them/read-only', ['Manuscript'], { viewerPermission: 'READ' })], 'next'));
+  http.mockResolvedValueOnce(page([repo('me/blank', null), repo('me/readme', ['README.md', 'LICENSE']), repo('me/code', ['README.md', 'src'])], null));
+  expect((await account.api.githubStories()).map(s => [s.repo, s.kind, s.branch])).toEqual([
+    ['me/app-made', 'story', 'master'], ['me/by-hand', 'story', 'master'], ['me/blank', 'empty', 'main'], ['me/readme', 'empty', 'master'], ['me/code', 'other', 'master'],
+  ]);
+  expect(JSON.parse(http.mock.calls[1][1]!.body as string).variables).toEqual({ after: 'next' });
+});
+
+it('opens a story laid out by hand, gives its pages lasting ids, and syncs back without losing anything', async () => {
+  const files = remote({ 'README.md': 'Mine', '.gitignore': 'drafts/', 'Manuscript/01 The Storm.md': 'Rain fell.', 'Characters/Ada.md': 'A sailor.', 'World/Locations/Quay.md': '# The quay', 'art/map.txt': 'x' });
+  const { root: dir } = await account.api.openGitHubStory({ repo: 'me/By-Hand', branch: 'master' });
+  expect(root).toBe(dir);
+  expect(path.relative(dataDir, dir)).toBe(path.join('ChadGPT', 'By-Hand'));
+  expect((await readSettings(dir)).name).toBe('By-Hand');
+  const chapter = await readDoc(dir, 'Manuscript/01 The Storm.md');
+  expect(chapter).toMatchObject({ body: 'Rain fell.\n', meta: { type: 'text', title: '01 The Storm' } });
+  expect((await readDoc(dir, 'Manuscript/01 The Storm.md')).meta.id).toBe(chapter.meta.id);
+  expect((await readDoc(dir, 'Characters/Ada.md')).meta.type).toBe('character');
+  expect((await readDoc(dir, 'World/Locations/Quay.md')).meta.type).toBe('location');
+  expect(await fs.readFile(path.join(dir, '.gitignore'), 'utf8')).toMatch(/^drafts\/\n.*\.gitscribe\/cache/s);
+  files['Manuscript/02 Calm.md'] = 'Written elsewhere.';
+  const synced = await syncProject(dir, { name: 'W', email: 'w@example.com' });
+  expect(synced).toMatchObject({ ok: true, conflictCopies: [] });
+  expect(await fs.readFile(path.join(dir, 'Manuscript/02 Calm.md'), 'utf8')).toBe('Written elsewhere.');
+  expect(files).toMatchObject({ 'README.md': 'Mine', 'art/map.txt': 'x', 'gitscribe.json': expect.stringContaining('By-Hand') });
+  expect(files['Manuscript/01 The Storm.md']).toContain(chapter.meta.id);
+});
+
+it('starts a story in an empty repository and keeps its README', async () => {
+  const files = remote({ 'README.md': 'About my book' });
+  const { root: dir } = await account.api.openGitHubStory({ repo: 'me/blank', branch: 'master' });
+  expect((await readBinder(dir, 'Manuscript')).children!.map(d => d.title)).toEqual(['Chapter 1']);
+  expect(await fs.readFile(path.join(dir, 'README.md'), 'utf8')).toBe('About my book');
+  expect(await syncProject(dir, { name: 'W', email: 'w@example.com' })).toMatchObject({ ok: true, conflictCopies: [] });
+  expect(Object.keys(files)).toEqual(expect.arrayContaining(['README.md', 'gitscribe.json', 'Manuscript/chapter-1.md']));
+});
+
+it('opens the copy already here, and leaves nothing behind when a repository is not a story', async () => {
+  remote({ 'Manuscript/one.md': 'One.' });
+  const first = await account.api.openGitHubStory({ repo: 'me/story', branch: 'master' });
+  projects = [{ root: path.join(dataDir, 'missing') }, first];
+  root = null;
+  expect(await account.api.openGitHubStory({ repo: 'Me/Story', branch: 'master' })).toEqual(first);
+  expect(root).toBe(first.root);
+  expect(await fs.readdir(path.join(dataDir, 'ChadGPT'))).toEqual(['story']);
+  remote({ 'src/index.js': 'code', 'README.md': 'An app' });
+  await expect(account.api.openGitHubStory({ repo: 'me/code', branch: 'master' })).rejects.toThrow('Manuscript');
+  await expect(account.api.openGitHubStory({ repo: '../../etc', branch: 'master' })).rejects.toThrow('GitHub project');
+  expect(await fs.readdir(path.join(dataDir, 'ChadGPT'))).toEqual(['story']);
+  expect(root).toBe(first.root);
 });
 
 // Opt-in, run by CI on Windows and Mac: gh's wording has changed before, and a fake can't notice that.

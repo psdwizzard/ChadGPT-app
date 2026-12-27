@@ -10,6 +10,7 @@ import type { BinderNode, Doc, DocMeta, ProjectSettings } from './types';
 export const SETTINGS_FILE = 'gitscribe.json';
 export const FOLDER_META = '_folder.md';
 export const TRASH_DIR = '.gitscribe/trash';
+const GITIGNORE = '.DS_Store\nThumbs.db\n.gitscribe/cache/\n*.tmp\n';
 const IGNORED = new Set(['.git', '.gitscribe', 'node_modules', 'assets', '.DS_Store']);
 export const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.bmp']);
 
@@ -40,6 +41,30 @@ async function exists(p: string) {
 
 export async function isProject(root: string) {
   return exists(path.join(root, SETTINGS_FILE));
+}
+
+/** What GitHub or a writer may put in a repository before any story is in it. */
+const STARTER = /^(\.gitkeep|\.gitignore|\.gitattributes|readme(\.\w+)?|licen[cs]e(\.\w+)?)$/i;
+
+/** Whether these files are a story, room for one, or something else. Takes full paths or just the top-level names. */
+export function projectKind(paths: string[]): 'story' | 'empty' | 'other' {
+  if (paths.some((p) => p === SETTINGS_FILE || p === 'Manuscript' || p.startsWith('Manuscript/'))) return 'story';
+  return paths.every((p) => STARTER.test(p)) ? 'empty' : 'other';
+}
+
+/** Take on a story laid out by hand: a Manuscript folder of Markdown files, without the app's own settings. */
+export async function adoptProject(root: string, name: string) {
+  await writeSettings(root, { name, version: 1, statuses: DEFAULT_STATUSES, labels: DEFAULT_LABELS });
+  const ignore = path.join(root, '.gitignore');
+  const kept = await exists(ignore) ? `${(await fs.readFile(ignore, 'utf8')).trimEnd()}\n` : '';
+  await atomicWrite(ignore, `${kept}${GITIGNORE}`);
+  for (const rel of await listDocs(root)) {
+    const doc = await readDoc(root, rel);
+    // Without a type of its own, a page is what its folder says.
+    const type = doc.meta.type !== 'text' ? doc.meta.type : /^(Characters|People)\//i.test(rel) ? 'character' : /^(Places|World\/Locations)\//i.test(rel) ? 'location' : 'text';
+    // Saving gives each page its lasting id, which choices, chats and sheets point at.
+    await saveDoc(root, { ...doc, meta: { ...doc.meta, type } });
+  }
 }
 
 export async function readSettings(root: string): Promise<ProjectSettings> {
@@ -73,7 +98,7 @@ export async function createProject(root: string, name: string): Promise<Project
   await writeFolderMeta(root, '', { order: DEFAULT_FOLDERS });
   await fs.writeFile(
     path.join(root, '.gitignore'),
-    '.DS_Store\nThumbs.db\n.gitscribe/cache/\n*.tmp\n',
+    GITIGNORE,
   );
   await fs.writeFile(
     path.join(root, 'README.md'),

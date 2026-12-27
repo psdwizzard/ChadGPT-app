@@ -234,6 +234,18 @@
   .chat-desk.mac .book-tabs { margin-top: 32px; }
 }
 
+/* Projects on GitHub */
+.github-dialog .body { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.github-list { overflow: auto; max-height: 52vh; margin: 0 -8px; }
+.github-list button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: transparent; text-align: left; }
+.github-list button:not(:disabled):hover { background: var(--hover); }
+.github-list button:disabled { color: var(--text-3); }
+.github-list b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.github-list b small { color: var(--text-3); font-weight: 400; font-size: inherit; }
+.github-list span { color: var(--text-3); font-size: 12.5px; }
+.github-dialog p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.github-dialog p.account-error { color: #e58a78; }
+
 /* Adventure books */
 .prompt-check, .setup-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; }
 .adventure-bar { display: flex; justify-content: center; gap: 8px; padding: 12px 18px 0; }

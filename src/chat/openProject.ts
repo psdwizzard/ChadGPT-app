@@ -1,7 +1,9 @@
 // Moving between projects. Each one is a folder with its own Git history, book and chats.
+import type { GitHubStory } from '../../core/contract';
 import { api } from '../app/api';
 import { ask } from '../app/Prompt';
 import { flushEditors, useStore } from '../app/store';
+import { bookPages } from './Book';
 import { report, type Session } from './session';
 
 /** False when the writer chose to stay. */
@@ -26,6 +28,21 @@ export async function openProject(root: string, session?: Session, chat?: string
     await useStore.getState().setProject(info);
     useStore.getState().set({ app: await api.appState() });
   } catch (error) { report(error); } finally { useStore.getState().set({ storyLocked: false }); }
+}
+
+/** Open a project that is on GitHub, downloading it first if it isn't on this computer. */
+export async function openFromGitHub(story: GitHubStory, session?: Session) {
+  try {
+    if (!(await leave(session))) return false;
+    await api.openGitHubStory(story);
+    const pages = bookPages(await api.binder());
+    // Chapters without a single sheet: offer the reading that a pasted manuscript gets.
+    const unread = story.kind === 'story' && pages.Book.length > 0 && !pages.People.length && !pages.Places.length;
+    useStore.getState().set(unread ? { pendingChat: 'new', pendingDraft: 'Read my whole book, then set up the people, places and events in it.' } : { pendingChat: null });
+    await useStore.getState().setProject(await api.projectInfo());
+    useStore.getState().set({ app: await api.appState() });
+    return true;
+  } finally { useStore.getState().set({ storyLocked: false }); }
 }
 
 /** Create a private GitHub repo for the open project. A name already used on GitHub gets a number. */

@@ -26,6 +26,8 @@ type Store = {
   studio: boolean;
   /** Chat to show once a project has opened, or 'new'. */
   pendingChat: string | null;
+  /** Words to put in the message box of that chat, for the writer to send or delete. */
+  pendingDraft: string | null;
   storyLocked: boolean;
   /** External edits invalidate standalone editors' own copies, not just the main one. */
   storyRevision: number;
@@ -137,6 +139,7 @@ export const useStore = create<Store>((set, get) => ({
   settingsOpen: false,
   studio: false,
   pendingChat: null,
+  pendingDraft: null,
   storyLocked: false,
   storyRevision: 0,
   view: 'editor',

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import git, { type TreeEntry } from 'isomorphic-git';
 import * as G from './git';
 import { GitHub } from './github';
-import { atomicWrite, createProject, isProject, readSettings, SETTINGS_FILE } from './project';
+import { adoptProject, atomicWrite, createProject, isProject, projectKind, readSettings, SETTINGS_FILE } from './project';
 import type { SyncResult, SyncState, SyncTarget } from './types';
 
 const defaults: SyncTarget = { branch: G.BRANCH, folder: '', pullRequest: false };
@@ -88,10 +88,8 @@ export async function projectSyncState(dir: string): Promise<SyncState> {
 }
 
 // Never initialize over an unrelated folder, even if the user selected the repo root.
-function checkProject(files: Map<string, string>) {
-  if (!files.has(SETTINGS_FILE) && [...files.keys()].some(p => p !== '.gitkeep')) {
-    throw new Error('That folder contains other files. Choose an empty folder or one containing gitscribe.json.');
-  }
+function checkProject(files: string[]) {
+  if (projectKind(files) === 'other') throw new Error('That folder contains other files. Choose an empty one, or one with a Manuscript folder.');
 }
 
 async function manifest(dir: string, ref: string) {
@@ -140,7 +138,7 @@ async function importTree(dir: string, api: GitHub, files: Map<string, string>, 
 }
 
 async function importCommit(dir: string, api: GitHub, files: Map<string, string>, author: G.Author, base?: string) {
-  checkProject(files);
+  checkProject([...files.keys()]);
   const previous = base ? await manifest(dir, base) : new Map<string, string>();
   if (base && previous.has(SETTINGS_FILE) && !files.has(SETTINGS_FILE)) {
     throw new Error('The project disappeared from GitHub. Check the branch and folder before syncing.');
@@ -150,9 +148,34 @@ async function importCommit(dir: string, api: GitHub, files: Map<string, string>
   return git.commit({ fs, dir, author, tree, parent: base ? [base] : [], noUpdateBranch: true, message: 'Downloaded writing project' });
 }
 
+/** Fill an empty folder from GitHub. False when there is no story in it yet, only room for one. */
+export async function downloadInto(dir: string, remote: string, input: SyncTarget, author: G.Author, token?: string) {
+  const target = normalize(input);
+  if (scoped(target)) {
+    const api = new GitHub(remote, token);
+    const { files } = await api.read(target.branch, target.folder);
+    await G.ensureRepo(dir);
+    const base = await importCommit(dir, api, files, author);
+    await git.writeRef({ fs, dir, ref: `refs/heads/${G.BRANCH}`, value: base });
+    await git.checkout({ fs, dir, ref: G.BRANCH, force: true });
+    await save(dir, { remote, target, base });
+  } else await G.cloneRepo(remote, dir, token);
+  if (await isProject(dir)) return true;
+  const names = (await fs.promises.readdir(dir)).filter(p => p !== '.git');
+  checkProject(names);
+  if (projectKind(names) === 'empty') return false;
+  await adoptProject(dir, projectName(remote, target));
+  await G.commitAll(dir, author, 'Opened in ChadGPT');
+  return true;
+}
+
+function projectName(remote: string, target: SyncTarget) {
+  return target.folder.split('/').pop() || remote.replace(/\/$/, '').replace(/\.git$/, '').split('/').pop()!;
+}
+
 export async function downloadProject(parent: string, remote: string, input: SyncTarget, author: G.Author, token?: string) {
   const target = normalize(input);
-  const name = target.folder.split('/').pop() || remote.replace(/\/$/, '').replace(/\.git$/, '').split('/').pop();
+  const name = projectName(remote, target);
   if (!name || !remote.startsWith('https://')) throw new Error('Enter the HTTPS repository address.');
   checkPath(name);
   const dir = path.join(parent, name);
@@ -164,22 +187,7 @@ export async function downloadProject(parent: string, remote: string, input: Syn
     throw new Error(`A folder named "${name}" already exists there. Choose a different location.`);
   }
   try {
-    if (scoped(target)) {
-      const api = new GitHub(remote, token);
-      const { files } = await api.read(target.branch, target.folder);
-      await G.ensureRepo(dir);
-      const base = await importCommit(dir, api, files, author);
-      await git.writeRef({ fs, dir, ref: `refs/heads/${G.BRANCH}`, value: base });
-      await git.checkout({ fs, dir, ref: G.BRANCH, force: true });
-      await save(dir, { remote, target, base });
-    } else {
-      await G.cloneRepo(remote, dir, token);
-      if (!(await isProject(dir))) {
-        const names = (await fs.promises.readdir(dir)).filter(p => p !== '.git');
-        checkProject(new Map(names.map(p => [p, ''])));
-      }
-    }
-    if (!(await isProject(dir))) {
+    if (!(await downloadInto(dir, remote, target, author, token))) {
       await createProject(dir, name);
       await G.commitAll(dir, author, 'Created project');
     }

@@ -7,6 +7,20 @@ import { Icon } from './Icon';
 import { OrganizerModel } from './Filing';
 import { connectBackup } from './openProject';
 
+/** Signing in to GitHub: reuse this computer's login, or enter a code in the browser. */
+export function GitHubSignIn({ github, code, setCode, setGithub, busy, act }: {
+  github: GitHubStatus; code?: DeviceCode; setCode: (code?: DeviceCode) => void; setGithub: (status: GitHubStatus) => void;
+  busy: string; act: (label: string, action: () => Promise<void>) => Promise<void>;
+}) {
+  if (code) return <button className="btn primary" disabled={!!busy} onClick={() => void act('github', async () => {
+    try { setGithub(await api.finishGitHubSignIn()); } finally { setCode(undefined); }
+  })}>{busy === 'github' ? 'Waiting…' : 'Open GitHub'}</button>;
+  return <>
+    {github.existing && <button className="btn" disabled={!!busy} onClick={() => void act('github', async () => setGithub(await api.useExistingGitHub()))}>Use {github.existing}</button>}
+    <button className="btn" disabled={!!busy} onClick={() => void act('github', async () => setCode(await api.startGitHubSignIn()))}>{github.existing ? 'Other account' : 'Sign in'}</button>
+  </>;
+}
+
 const brainNames: Record<BrainId, string> = { chatgpt: 'ChatGPT', claude: 'Claude' };
 
 function Row({ title, detail, children }: { title: string; detail: ReactNode; children?: ReactNode }) {
@@ -86,13 +100,7 @@ export function Accounts({ close }: { close: () => void }) {
         </Row>
 
         <Row title="GitHub backup" detail={backupDetail}>
-          {code ? <button className="btn primary" disabled={!!busy} onClick={() => void act('github', async () => {
-            try { setGithub(await api.finishGitHubSignIn()); } finally { setCode(undefined); }
-          })}>{busy === 'github' ? 'Waiting…' : 'Open GitHub'}</button>
-            : github && !github.signedIn ? <>
-              {github.existing && <button className="btn" disabled={!!busy} onClick={() => void act('github', async () => setGithub(await api.useExistingGitHub()))}>Use {github.existing}</button>}
-              <button className="btn" disabled={!!busy} onClick={() => void act('github', async () => setCode(await api.startGitHubSignIn()))}>{github.existing ? 'Other account' : 'Sign in'}</button>
-            </>
+          {github && !github.signedIn ? <GitHubSignIn {...{ github, code, setCode, setGithub, busy, act }} />
             : github && <>
               <button className="btn" disabled={!!busy || sync.state === 'syncing'} onClick={() => void act('backup', backUp)}>{busy === 'backup' ? 'Backing up…' : project.remote ? 'Back up now' : 'Back up this story'}</button>
               <button className="btn ghost" disabled={!!busy} onClick={() => void act('github', async () => setGithub(await api.signOutGitHub()))}>Sign out</button>

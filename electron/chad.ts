@@ -9,7 +9,7 @@ import { createAgentModule } from './agent';
 import { createClipModule } from './clip';
 import { config } from './config';
 import { createFalModule } from './fal';
-import { currentRoot, documentsDir, gitLocked, openAt } from './handlers';
+import { currentRoot, documentsDir, gitLocked, handlers, openAt } from './handlers';
 import { createStoryModule } from './story';
 import { createStoryWriter } from './storyWriter';
 import { createVoiceModule } from './voice';
@@ -76,7 +76,7 @@ export function createChad(): Module<ChadApi> {
   const fal = createFalModule(ctx);
   const story = createStoryModule(ctx, { runner: agent.runner, sources: [fal.source] });
   const voice = createVoiceModule(ctx);
-  const account = createAccountModule(ctx, { openStory: openAt, documentsDir: documentsDir() });
+  const account = createAccountModule(ctx, { openStory: openAt, projects: handlers.projects, documentsDir: documentsDir() });
   const clip = createClipModule(ctx);
   return {
     api: { ...agent.api, ...fal.api, ...story.api, ...voice.api, ...account.api, ...clip.api },
