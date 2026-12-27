@@ -4,7 +4,7 @@ import { countWords } from '../../core/doc';
 import { readDoc, trashNode } from '../../core/project';
 import { plainToMarkdown, splitManuscript } from '../../core/story/import';
 import type { ToolCallContext } from '../../core/contract';
-import { create, edit } from './changes';
+import { connectPeople, create, edit, type Links } from './changes';
 import type { Organizer } from './organizer';
 import { attachmentPath, optional, StoryStore } from './storage';
 
@@ -71,24 +71,26 @@ async function dropBlankChapters(store: StoryStore, candidates: string[]) {
 
 type Sheet = {
   name: string; type: string; about?: string; role?: string; date?: string; relationships?: string[];
-  facts?: { fact: string; asOf?: string }[];
+  love_interests?: string[]; allies?: string[]; facts?: { fact: string; asOf?: string }[];
 };
 
-/** Many sheets in one call. An existing sheet only gains facts; its text is never rewritten. */
+/** Many sheets in one call. An existing sheet only gains facts and connections; its text is never rewritten. */
 export async function buildSheets(store: StoryStore, call: ToolCallContext, sheets: Sheet[]) {
   const results = [];
-  for (const { name, type, about, facts = [], ...fields } of sheets) {
+  for (const { name, type, about, facts = [], love_interests = [], allies = [], relationships = [], ...fields } of sheets) {
+    const links: Links = type === 'character' ? { love_interests, allies, relationships } : {};
     call.signal.throwIfAborted();
     const existing = (await store.index.refresh()).all().find((doc) => doc.meta.type === type && doc.meta.title.toLowerCase() === name.toLowerCase());
     try {
       if (existing) {
         if (facts.length) await edit(store, call, { kind: 'facts', path: existing.path, facts, summary: `Added to ${existing.meta.title}` });
-        results.push({ name, path: existing.path, status: facts.length ? 'updated' : 'already there' });
+        const connected = Object.values(links).some((names) => names.length) && await connectPeople(store, call, existing.path, links);
+        results.push({ name, path: existing.path, status: facts.length || connected ? 'updated' : 'already there' });
         continue;
       }
       const list = facts.map((f) => `- (canon${f.asOf ? `, as of ${f.asOf}` : ''}) ${f.fact}`).join('\n');
       const text = [about?.trim(), list && `## Story facts\n\n${list}`].filter(Boolean).join('\n\n');
-      const made = await create(store, call, { title: name, type, text, fields });
+      const made = await create(store, call, { title: name, type, text, fields: { ...fields, ...links } });
       results.push({ name, path: made.path, status: 'created' });
     } catch (error) {
       call.signal.throwIfAborted();

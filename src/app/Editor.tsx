@@ -191,7 +191,7 @@ export function TitleInput() {
       }}
       onBlur={() => {
         // Renaming the file happens once, when the writer leaves the title field.
-        if (value.trim() && original !== value) void useStore.getState().renameSelected(value);
+        if (value.trim() && original !== value) void useStore.getState().renameSelected(value, original);
         else if (!value.trim()) useStore.getState().setMeta({ title: original });
       }}
       onKeyDown={(e) => {

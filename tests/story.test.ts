@@ -406,6 +406,35 @@ it('restores a deletion in place and undoes a new document without touching anot
   await expect(readDoc(root, note.path)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('connects people on new and existing sheets, says when nothing is new, and undoes only what it added', async () => {
+  const { id } = await app.api.createChat();
+  run = async function* () { yield { type: 'done' }; };
+  organize = async function* (turn) {
+    const c = await client(turn);
+    await tool(c, 'next_part', {});
+    const sheets = (rows: object[]) => tool(c, 'build_sheets', { sheets: rows.map((row) => ({ type: 'character', ...row })) });
+    await sheets([{ name: 'Ada', love_interests: ['Tom'] }, { name: 'Tom' }]);
+    expect((await sheets([{ name: 'Tom', love_interests: ['Ada', 'Tom'], allies: ['Bo', 'bo'], relationships: ['Cy: brother'] }]))[0].status).toBe('updated');
+    expect((await sheets([{ name: 'Tom', allies: ['BO'], relationships: ['Cy: older brother'] }]))[0].status).toBe('already there');
+    expect((await tool(c, 'lookup_sheet', { name: 'Tom' })).backlinks).toContain('Characters/ada.md');
+    await tool(c, 'next_part', { filed: true });
+    await c.close();
+    yield { type: 'done' };
+  };
+  const { reply } = await send(id, 'Ada and Tom are in love, and Bo is on his side.');
+  await settled();
+  const tom = async () => (await readDoc(root, 'Characters/tom.md')).meta;
+  expect((await readDoc(root, 'Characters/ada.md')).meta.love_interests).toEqual(['Tom']);
+  expect(await tom()).toMatchObject({ love_interests: ['Ada'], allies: ['Bo'], relationships: ['Cy: brother'] });
+  const card = (await app.api.readChat(id)).at(-1)!.changes!.at(-1)!;
+  expect(card.summary).toBe('Connected to Ada, Bo, Cy');
+  const doc = await readDoc(root, 'Characters/tom.md');
+  await saveDoc(root, { ...doc, meta: { ...doc.meta, allies: ['Bo', 'Dee'] } });
+  await app.api.undoChange(id, reply.id, card.id);
+  const after = await tom();
+  expect([after.love_interests, after.allies, after.relationships]).toEqual([undefined, ['Dee'], undefined]);
+});
+
 it('puts an attached picture on a sheet, refuses anything that is not one, and takes it back', async () => {
   const { id } = await app.api.createChat();
   const ada = await createDoc(root, 'Characters', 'character', 'Ada');

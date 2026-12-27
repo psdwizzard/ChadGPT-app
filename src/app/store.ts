@@ -58,7 +58,8 @@ type Store = {
   setMeta(patch: Partial<DocMeta>): void;
   flush(): Promise<void>;
   replaceDoc(doc: Doc): void;
-  renameSelected(title: string): Promise<void>;
+  /** `previous` is the title before the writer started typing: saving may already have stored the new one. */
+  renameSelected(title: string, previous?: string): Promise<void>;
   refreshSync(): Promise<void>;
   /** `quiet` is for automatic backups: only news the writer must act on is shown. */
   runSync(quiet?: boolean): Promise<void>;
@@ -262,25 +263,29 @@ export const useStore = create<Store>((set, get) => ({
     schedule(get);
   },
 
-  async renameSelected(title) {
+  async renameSelected(title, previous) {
     const sel = get().selected;
     if (!sel || !title.trim() || pendingRename) return;
     await get().flush();
     let done!: () => void;
     pendingRename = new Promise((r) => (done = r));
     try {
-      const newPath = await api.renameNode(sel.path, title.trim());
+      const newPath = await api.renameNode(sel.path, title.trim(), previous);
+      // All in one step: a list without the open page would look as if that page were gone.
+      const binder = await api.binder();
       // Keep whatever the writer typed meanwhile; only the path changes.
-      const cur = get().doc;
-      if (sel.kind === 'doc' && cur && cur.path === sel.path) set({ doc: { ...cur, path: newPath } });
-      if (get().selected?.path === sel.path) set({ selected: { path: newPath, kind: sel.kind } });
+      const { doc, selected, contentStamp } = get();
+      set({
+        binder, contentStamp: contentStamp + 1,
+        ...(sel.kind === 'doc' && doc?.path === sel.path && { doc: { ...doc, path: newPath } }),
+        ...(selected?.path === sel.path && { selected: { path: newPath, kind: sel.kind } }),
+      });
     } catch (e) {
       get().toast((e as Error).message, 'error');
     } finally {
       pendingRename = null;
       done();
     }
-    await get().refreshBinder();
     if (get().dirty) schedule(get);
   },
 

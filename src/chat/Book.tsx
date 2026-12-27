@@ -17,6 +17,7 @@ import { AdventureBar, Choices, useAdventure, type AdventureView } from './Adven
 import { isFrontMatter } from '../../core/adventure';
 import { Found, type Jump, showMatch } from './BookSearch';
 import { Picture } from './Picture';
+import { Connections } from './Connections';
 
 const sections = {
   Book: { label: 'chapter', type: 'text' }, People: { label: 'person', type: 'character' },
@@ -181,6 +182,7 @@ function BookPage({ caption, adventure, thread, session, jump, onAsk }: { captio
         <TitleInput />
         <div className="page-rule" />
         <Picture doc={doc} locked={locked || storyLocked} />
+        {doc.meta.type === 'character' && <Connections doc={doc} locked={locked || storyLocked} />}
         <EditorContent editor={editor} />
         {adventure && !isFrontMatter(doc.meta.title) && <Choices doc={doc} locked={locked || storyLocked} />}
         {editor && !storyLocked && <Selection editor={editor} doc={doc} thread={thread} session={session} onAsk={onAsk} />}

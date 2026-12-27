@@ -5,6 +5,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { parseDoc, serializeDoc, slugify, newId } from './doc';
 import { DEFAULT_FOLDERS, DEFAULT_LABELS, DEFAULT_STATUSES, docType } from './doctypes';
+import { parseRelationship } from './links';
 import type { BinderNode, Doc, DocMeta, ProjectSettings } from './types';
 
 export const SETTINGS_FILE = 'gitscribe.json';
@@ -299,8 +300,36 @@ export async function moveNode(root: string, rel: string, targetFolder: string, 
   return targetFolder ? `${targetFolder}/${newName}` : newName;
 }
 
-/** Rename the title of a doc (or folder) and its file name to match. Returns the new path. */
-export async function renameNode(root: string, rel: string, title: string): Promise<string> {
+/** Sheets point at each other by name, so a new name goes to every sheet that uses the old one. */
+async function renameLinks(root: string, from: string, to: string) {
+  const old = from.trim().toLowerCase();
+  const docs = await Promise.all((await listDocs(root)).map((rel) => readDoc(root, rel)));
+  // Someone else still goes by that name.
+  if (docs.some((d) => d.meta.title.trim().toLowerCase() === old)) return;
+  const swap = (entry: unknown) => {
+    const text = String(entry), { name } = parseRelationship(text);
+    return name.toLowerCase() === old ? text.replace(name, () => to) : entry;
+  };
+  for (const doc of docs) {
+    const patch: Record<string, unknown> = {};
+    for (const { key, kind } of docType(doc.meta.type).fields) {
+      const value = doc.meta[key];
+      if (kind === 'link' && typeof value === 'string') {
+        if (swap(value) !== value) patch[key] = swap(value);
+      } else if ((kind === 'links' || key === 'relationships') && Array.isArray(value)) {
+        const next = value.map(swap);
+        if (next.some((entry, i) => entry !== value[i])) patch[key] = next;
+      }
+    }
+    if (Object.keys(patch).length) await saveDoc(root, { ...doc, meta: { ...doc.meta, ...patch } });
+  }
+}
+
+/**
+ * Rename the title of a doc (or folder) and its file name to match. Returns the new path.
+ * `previous` is the old title, for when the file already carries the new one.
+ */
+export async function renameNode(root: string, rel: string, title: string, previous?: string): Promise<string> {
   rel = safeRel(root, rel);
   const folder = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel);
   const oldName = path.posix.basename(rel);
@@ -311,8 +340,10 @@ export async function renameNode(root: string, rel: string, title: string): Prom
     newName = desired === oldName ? oldName : await uniqueName(abs(root, folder), desired, '');
   } else {
     const doc = await readDoc(root, rel);
+    const was = previous ?? doc.meta.title;
     doc.meta.title = title;
     await saveDoc(root, doc);
+    if (was !== title) await renameLinks(root, was, title);
     const stem = slugify(title);
     newName = `${stem}.md` === oldName ? oldName : await uniqueName(abs(root, folder), stem, '.md');
   }

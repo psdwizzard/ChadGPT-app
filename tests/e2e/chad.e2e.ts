@@ -294,3 +294,42 @@ it('shows a picture on a person, finds people and chapters by any words, and jum
   await expect.poll(() => fs.readFileSync(sheet, 'utf8')).not.toContain('portrait');
   expect(errors).toEqual([]);
 });
+
+it('connects people, shows each tie on both pages, and keeps it when someone is renamed', async () => {
+  const file = (name: string) => fs.readFileSync(path.join(base, 'data/Documents/ChadGPT/The Cave/Characters', `${name}.md`), 'utf8');
+  const add = async (name: string) => {
+    await page.getByRole('button', { name: 'New person' }).first().click();
+    await page.locator('form.modal input.field').fill(name);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.getByLabel('Page title').inputValue()).toBe(name);
+  };
+  await add('Bo');
+  await add('Tom Harrow');
+  const ties = page.getByLabel('Connections', { exact: true });
+  await ties.getByLabel('Add to Love interest').selectOption('Ada Reyes');
+  await ties.getByLabel('Add to Allies').selectOption('Bo');
+  await expect.poll(() => file('tom-harrow')).toMatch(/allies:\s+- Bo\s[\s\S]*love_interests:\s+- Ada Reyes/);
+  await shot('10-connections');
+
+  await ties.getByRole('button', { name: 'Ada Reyes', exact: true }).click();
+  await ties.getByText('Loved by').waitFor();
+  await ties.getByRole('button', { name: 'Tom Harrow', exact: true }).waitFor();
+  await page.getByLabel('Page title').fill('Ada Vance');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => file('tom-harrow')).toContain('- Ada Vance');
+  // Renaming a page must not leave it.
+  await page.waitForTimeout(1200);
+  expect(await page.getByLabel('Page title').inputValue()).toBe('Ada Vance');
+  await ties.getByRole('button', { name: 'Tom Harrow', exact: true }).click();
+  await ties.getByRole('button', { name: 'Ada Vance', exact: true }).waitFor();
+
+  // An ally works both ways, and is taken off where it was added.
+  await ties.getByRole('button', { name: 'Bo', exact: true }).click();
+  await expect.poll(() => page.getByLabel('Page title').inputValue()).toBe('Bo');
+  await ties.getByRole('button', { name: 'Tom Harrow', exact: true }).waitFor();
+  expect(await ties.getByTitle('Remove Tom Harrow').count()).toBe(0);
+  await ties.getByRole('button', { name: 'Tom Harrow', exact: true }).click();
+  await ties.getByTitle('Remove Bo').click();
+  await expect.poll(() => file('tom-harrow')).not.toContain('- Bo');
+  expect(errors).toEqual([]);
+});

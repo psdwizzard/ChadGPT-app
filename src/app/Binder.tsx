@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
-import { findNode, useStore } from './store';
+import { findNode, reloadStory, useStore } from './store';
 import { docType, DOC_TYPE_MAP } from '../../core/doctypes';
 import { NewDocMenu, Popup } from './NewMenu';
 import { SearchResults, Collections } from './Search';
@@ -131,6 +131,8 @@ export function Binder() {
       // renameNode also changed the title inside the file; keep the open copy in step.
       const d = s().doc;
       if (node.kind === 'doc' && d && d.path === newPath) s().set({ doc: { ...d, meta: { ...d.meta, title: title.trim() } } });
+      // The open page may name this one among its connections.
+      else if (d) await reloadStory([d.path]);
     } catch (e) {
       s().toast((e as Error).message, 'error');
     }

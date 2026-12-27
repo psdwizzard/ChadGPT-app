@@ -179,8 +179,8 @@ export const handlers = {
   async moveNode(rel: string, targetFolder: string, before?: string | null) {
     return P.moveNode(need(), rel, targetFolder, before);
   },
-  async renameNode(rel: string, title: string) {
-    return P.renameNode(need(), rel, title);
+  async renameNode(rel: string, title: string, previous?: string) {
+    return P.renameNode(need(), rel, title, previous);
   },
   async trashNode(rel: string) {
     return P.trashNode(need(), rel);

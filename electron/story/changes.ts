@@ -5,6 +5,7 @@ import { diffChars } from 'diff';
 import { pageChoices, inBook, type Choice } from '../../core/adventure';
 import { newId, parseDoc, serializeDoc, slugify } from '../../core/doc';
 import { docType, pictureField } from '../../core/doctypes';
+import { parseRelationship } from '../../core/links';
 import { linkFromDoc } from '../../core/images';
 import { atomicWrite, createDoc, FOLDER_META, IMAGE_EXT, saveDoc, trashNode } from '../../core/project';
 import { section } from '../../core/story';
@@ -22,8 +23,11 @@ type Edit = { path: string; summary: string } & (
 type Fact = { text: string; asOf?: string; bullet: string; header: boolean };
 type Patch = { at: number; before: string; replacement: string; fact?: Fact };
 type Paths = { choices: Choice[]; ending: boolean };
+/** Names by field: love_interests, allies, relationships. */
+export type Links = Record<string, string[]>;
 type Undo = { kind: 'file'; hash: string } | { kind: 'paths'; docId: string; before: Paths; after: Paths } |
-  { kind: 'picture'; docId: string; field: string; before?: string; after: string } | {
+  { kind: 'picture'; docId: string; field: string; before?: string; after: string } |
+  { kind: 'links'; docId: string; added: Links } | {
   kind: 'text'; docId?: string; body: string; at: number; length: number; before: string; fact?: Fact;
 };
 const edited = 'That part has changed since Chad wrote it. Nothing was changed.';
@@ -228,6 +232,34 @@ export async function connect(store: StoryStore, call: ToolCallContext,
   return results;
 }
 
+const listOf = (value: unknown) => Array.isArray(value) ? value.map(String) : [];
+
+/** Add people a character is connected to. Undefined when all of them were there already. */
+export async function connectPeople(store: StoryStore, call: ToolCallContext, rel: string, links: Links) {
+  return store.ctx.writeStory(async root => {
+    if (root !== store.root) throw new Error('The story has changed.');
+    call.signal.throwIfAborted();
+    const file = await projectPath(root, rel);
+    const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
+    if (meta.status === 'Locked') throw new Error(`${meta.title} is locked. The writer must unlock it first.`);
+    const name = (entry: string) => parseRelationship(entry).name.toLowerCase();
+    const added: Links = {};
+    for (const [field, names] of Object.entries(links)) {
+      const known = new Set([meta.title.toLowerCase(), ...listOf(meta[field]).map(name)]);
+      const fresh = names.filter(n => !known.has(name(n)) && known.add(name(n)));
+      if (fresh.length) added[field] = fresh;
+    }
+    const people = [...new Set(Object.values(added).flat().map(n => parseRelationship(n).name))];
+    if (!people.length) return { paths: [], value: undefined };
+    const change: StoryChange = { id: newId(), kind: 'edited', path: rel, title: meta.title, docType: meta.type, summary: `Connected to ${people.join(', ')}`, certainty: 'canon' };
+    await remember(root, change, { kind: 'links', docId: meta.id, added });
+    const next = Object.fromEntries(Object.entries(added).map(([field, names]) => [field, [...listOf(meta[field]), ...names]]));
+    await atomicWrite(file, serializeDoc({ ...meta, ...next }, body));
+    call.addChange(change);
+    return { paths: [rel], change, value: change };
+  });
+}
+
 /** Show a picture that is already in the story at the top of a sheet. */
 export async function setPicture(store: StoryStore, call: ToolCallContext, input: { path: string; image: string }) {
   return store.ctx.writeStory(async root => {
@@ -328,6 +360,11 @@ export async function cardAction(store: StoryStore, chatId: string, messageId: s
       const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
       if (accept || meta.id !== undo.docId || meta.status === 'Locked' || !samePaths(pathsOf(meta), undo.after)) throw new Error(edited);
       await atomicWrite(file, serializeDoc({ ...meta, choices: undo.before.choices, ending: undo.before.ending || undefined }, body));
+    } else if (undo.kind === 'links') {
+      const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
+      if (accept || meta.id !== undo.docId || meta.status === 'Locked') throw new Error(edited);
+      const next = Object.fromEntries(Object.entries(undo.added).map(([field, names]) => [field, listOf(meta[field]).filter(n => !names.includes(n))]));
+      await atomicWrite(file, serializeDoc({ ...meta, ...next }, body));
     } else if (undo.kind === 'picture') {
       const { meta, body } = parseDoc(await fs.readFile(file, 'utf8'));
       if (accept || meta.id !== undo.docId || meta.status === 'Locked' || meta[undo.field] !== undo.after) throw new Error(edited);

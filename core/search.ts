@@ -51,7 +51,7 @@ export type PageHit = { path: string; total: number; terms: string[]; passages: 
 
 // Stripping the Markdown is the slow part, and most pages are the same from one keystroke to the next.
 const pageText = new WeakMap<SearchDoc, { text: string; about: string }>();
-const ABOUT = ['title', 'synopsis', 'role', 'date', 'tags', 'relationships', 'notes'];
+const ABOUT = ['title', 'synopsis', 'role', 'date', 'tags', 'love_interests', 'allies', 'relationships', 'notes'];
 
 /** Every page with all the words, and the lines they are in. Pages named after them come first, the rest stay in order. */
 export function findPages(docs: SearchDoc[], query: string, shown = 3): PageHit[] {

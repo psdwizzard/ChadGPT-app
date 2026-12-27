@@ -355,8 +355,9 @@ function RelationshipsBoard({ index }: { index: LinkIndex }) {
     for (const l of index.links) {
       if (!l.to || !ids.has(l.from) || !ids.has(l.to)) continue;
       if (l.kind === 'text' && !mentions) continue;
-      const key = `${l.from}>${l.to}>${l.kind}`;
-      if (seen.has(key)) continue;
+      const key = `${l.from}>${l.to}>${l.field ?? l.kind}`;
+      // Two people who name each other are one line, not two.
+      if (seen.has(key) || (l.field && seen.has(`${l.to}>${l.from}>${l.field}`))) continue;
       seen.add(key);
       edges.push({ source: l.from, target: l.to, kind: l.kind, label: l.kind === 'relationship' ? l.label : l.kind === 'field' ? l.field?.toLowerCase() : undefined });
     }
@@ -387,7 +388,7 @@ function RelationshipsBoard({ index }: { index: LinkIndex }) {
           <input type="checkbox" checked={mentions} onChange={() => setMentions(!mentions)} /> Mentions in text
         </label>
         <span style={{ flex: 1 }} />
-        <span className="hint">Relationships come from each character's Relationships field (“Name: how they're related”).</span>
+        <span className="hint">Connections come from each character's page: love interest, allies, faction and relationships.</span>
       </div>
       <Graph
         nodes={nodes}

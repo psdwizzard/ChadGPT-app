@@ -230,14 +230,15 @@ describe('GitScribe app', () => {
   it('draws the relationship graph from relationship and link fields', async () => {
     await addDoc('World/Factions', 'faction', 'Tide Wardens', { synopsis: 'Keepers of the sea walls.' });
     const mira = await readDoc(root, 'Characters/mira-vale.md');
-    await saveDoc(root, { ...mira, meta: { ...mira.meta, faction: 'Tide Wardens', relationships: ['Old Tobin: mentor'] } });
+    await saveDoc(root, { ...mira, meta: { ...mira.meta, faction: 'Tide Wardens', love_interests: ['Old Tobin'], allies: ['Tide Wardens'], relationships: ['Old Tobin: mentor'] } });
     await page.click('.binder .node:has-text("Start here")');
     await refresh();
     await page.click('.boards-nav .node:has-text("Relationships")');
     await page.waitForSelector('.gnode:has-text("Tide Wardens")');
     await page.waitForSelector('.react-flow__edge-text:has-text("mentor")');
     expect(await page.locator('.gnode').count()).toBe(3);
-    expect(await page.locator('.react-flow__edge').count()).toBe(2);
+    await page.waitForSelector('.react-flow__edge-text:has-text("love interest")');
+    expect(await page.locator('.react-flow__edge').count()).toBe(4);
     await shot('13-relationships');
   });
 

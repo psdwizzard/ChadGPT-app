@@ -61,6 +61,8 @@ export const DOC_TYPES: DocType[] = [
       { key: 'role', label: 'Role', kind: 'text', hint: 'Protagonist, companion, vendor…' },
       { key: 'faction', label: 'Faction', kind: 'link' },
       { key: 'speaker_id', label: 'Speaker ID', kind: 'text', hint: 'Name used in dialogue, e.g. MIRA' },
+      { key: 'love_interests', label: 'Love interest', kind: 'links' },
+      { key: 'allies', label: 'Allies', kind: 'links' },
       { key: 'relationships', label: 'Relationships', kind: 'list', hint: 'Name: relationship' },
     ],
     body: '## Overview\n\n\n## Want vs. need\n\n**Wants:** \n\n**Needs:** \n\n## Voice\n\nHow do they talk? Pet phrases, vocabulary, rhythm.\n\n> Sample line: \n\n## Backstory\n\n\n## Arc\n\n\n## Gameplay role\n\n' },

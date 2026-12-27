@@ -17,6 +17,9 @@ describe('links', () => {
     expect(parseRelationship('Old Tobin: mentor')).toEqual({ name: 'Old Tobin', label: 'mentor' });
     expect(parseRelationship('[[Sana]] — sister')).toEqual({ name: 'Sana', label: 'sister' });
     expect(parseRelationship('Sana')).toEqual({ name: 'Sana' });
+    expect(parseRelationship('Jean-Luc: brother')).toEqual({ name: 'Jean-Luc', label: 'brother' });
+    expect(parseRelationship('Jean-Luc - brother')).toEqual({ name: 'Jean-Luc', label: 'brother' });
+    expect(parseRelationship('Jean-Luc')).toEqual({ name: 'Jean-Luc' });
   });
   it('resolves by title (case-insensitive) and speaker id, finds backlinks and broken links', () => {
     expect(idx.backlinks('Characters/mira.md').map((l) => l.from).sort()).toEqual(['Characters/tobin.md', 'Quests/lantern.md']);

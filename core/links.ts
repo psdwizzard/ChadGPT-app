@@ -24,7 +24,7 @@ const norm = (s: string) => s.trim().toLowerCase();
 
 /** "Mira: sister" / "Mira — rival" → { name: "Mira", label: "sister" } */
 export function parseRelationship(entry: string): { name: string; label?: string } {
-  const m = /^\s*(?:\[\[)?([^\]:—–\-]+?)(?:\]\])?\s*(?:[:—–]|\s-\s)\s*(.+)$/.exec(entry);
+  const m = /^\s*(?:\[\[)?([^\]:—–]+?)(?:\]\])?\s*(?:[:—–]|\s-\s)\s*(.+)$/.exec(entry);
   if (m) return { name: m[1].trim(), label: m[2].trim() };
   return { name: entry.replace(/^\[\[|\]\]$/g, '').trim() };
 }

@@ -55,6 +55,29 @@ describe('project & binder', () => {
     expect(back.meta.type).toBe('character');
     expect(back.body).toContain('## Voice');
   });
+  it('carries a new name to the sheets that use it, and leaves every other file alone', async () => {
+    const person = async (title: string, meta = {}) => {
+      const d = await createDoc(root, 'Characters', 'character', title);
+      await saveDoc(root, { ...d, meta: { ...d.meta, ...meta } });
+      return d.path;
+    };
+    const ada = await person('Ada');
+    const tom = await person('Tom', { love_interests: ['ada', 'Adam'], allies: ['Ada'], faction: 'Ada', relationships: ['Ada: sister of Ada', 'Jean-Luc - rival'] });
+    const plain = path.join(root, 'Characters/plain.md');
+    fs.writeFileSync(plain, 'Ada is here. No front matter.');
+    const renamed = await renameNode(root, ada, 'Ada $& Reyes');
+    expect((await readDoc(root, tom)).meta).toMatchObject({ love_interests: ['Ada $& Reyes', 'Adam'], allies: ['Ada $& Reyes'], faction: 'Ada $& Reyes', relationships: ['Ada $& Reyes: sister of Ada', 'Jean-Luc - rival'] });
+    expect(fs.readFileSync(plain, 'utf8')).toBe('Ada is here. No front matter.');
+    // The app saves the new title while it is being typed, so the old one is passed along.
+    const d = await readDoc(root, renamed);
+    await saveDoc(root, { ...d, meta: { ...d.meta, title: 'Bea' } });
+    await renameNode(root, renamed, 'Bea', 'Ada $& Reyes');
+    expect((await readDoc(root, tom)).meta.allies).toEqual(['Bea']);
+    // With two people of one name there is no telling who was meant.
+    await createDoc(root, 'Characters', 'character', 'Bea');
+    await renameNode(root, 'Characters/bea.md', 'Cleo');
+    expect((await readDoc(root, tom)).meta.allies).toEqual(['Bea']);
+  });
   it('orders, moves, renames and trashes', async () => {
     const a = await createDoc(root, 'Quests', 'quest', 'Alpha');
     const b = await createDoc(root, 'Quests', 'quest', 'Beta');
