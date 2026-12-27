@@ -406,6 +406,33 @@ it('restores a deletion in place and undoes a new document without touching anot
   await expect(readDoc(root, note.path)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('keeps a chat small however many cards are added to one reply, and loses none of it', async () => {
+  const { id } = await app.api.createChat();
+  run = async function* () { yield { type: 'delta', text: 'Filed. '.repeat(100) }; yield { type: 'done' }; };
+  organize = async function* (turn) {
+    const c = await client(turn);
+    await tool(c, 'next_part', {});
+    for (let i = 0; i < 60; i++) await tool(c, 'build_sheets', { sheets: [{ type: 'character', name: `Person ${i}`, about: 'Lives here.' }] });
+    await tool(c, 'next_part', { filed: true });
+    await c.close();
+    yield { type: 'done' };
+  };
+  await send(id, 'Here are sixty people who live in the town.');
+  await settled();
+  const file = path.join(root, '.gitscribe/chats', id, 'messages.jsonl');
+  const messages = await app.api.readChat(id);
+  const size = JSON.stringify(messages).length;
+  expect(messages.at(-1)!.changes).toHaveLength(60);
+  expect((await fs.stat(file)).size).toBeLessThan(Math.max(80_000, size * 2.5));
+  // A log that grew before this was fixed shrinks with the next message.
+  const line = (await fs.readFile(file, 'utf8')).trimEnd().split('\n').at(-1)!;
+  await fs.appendFile(file, `${line}\n`.repeat(200));
+  organize = async function* () { yield { type: 'done' }; };
+  await send(id, 'Thanks!');
+  expect((await fs.stat(file)).size).toBeLessThan(size * 2.5);
+  expect((await app.api.readChat(id)).slice(0, 2)).toEqual(messages);
+});
+
 it('connects people on new and existing sheets, says when nothing is new, and undoes only what it added', async () => {
   const { id } = await app.api.createChat();
   run = async function* () { yield { type: 'done' }; };

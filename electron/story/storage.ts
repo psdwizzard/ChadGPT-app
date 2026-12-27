@@ -135,6 +135,13 @@ export class StoryStore {
     await fs.appendFile(file, (log.torn ? '\n' : '') + rows);
     log.torn = false;
     apply(log, messages);
+    // Each card the organizer adds writes its whole reply again, and every backup carries this file.
+    // Once the old copies outweigh the chat itself, keep only the latest of each message.
+    const { size } = await fs.stat(file);
+    if (size > 64_000) {
+      const latest = log.messages.map(m => JSON.stringify(m) + '\n').join('');
+      if (size > Buffer.byteLength(latest) * 2) await atomicWrite(file, latest);
+    }
     log.stamp = await stamp(file);
     return log;
   }
