@@ -54,6 +54,7 @@ export async function readSettings(root: string): Promise<ProjectSettings> {
     collections: raw.collections ?? [],
     targets: raw.targets ?? {},
     adventure: typeof raw.adventure === 'boolean' ? raw.adventure : undefined,
+    adventureMap: raw.adventureMap,
   };
 }
 

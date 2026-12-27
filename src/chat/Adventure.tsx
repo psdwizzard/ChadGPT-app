@@ -89,8 +89,10 @@ export function Choices({ doc, locked }: { doc: Doc; locked: boolean }) {
   </section>;
 }
 
-export function AdventureBar() {
-  const [view, setView] = useState<'map' | 'play' | 'share'>();
+export type AdventureView = 'map' | 'play' | 'share' | undefined;
+
+/** `editor` is the open page. The map shows it alongside, so Book leaves it out while the map is open. */
+export function AdventureBar({ view, setView, editor }: { view: AdventureView; setView: (view: AdventureView) => void; editor: React.ReactNode }) {
   const book = useBook();
   const { pages, problems, endings } = useMemo(() => adventureMap(book), [book]);
   const close = () => setView(undefined);
@@ -99,7 +101,7 @@ export function AdventureBar() {
     <button className="btn" disabled={!pages.length} onClick={() => setView('play')}><Icon name="play" size={15} />Play</button>
     <button className="btn" onClick={() => setView('share')}><Icon name="share" size={16} />Share</button>
     {view === 'map' && <Overlay title="Map" note={`${pages.length} ${pages.length === 1 ? 'page' : 'pages'}, ${endings} ${endings === 1 ? 'ending' : 'endings'}`} close={close}>
-      <AdventureMap pages={pages} problems={problems} open={(path) => { close(); open(path); }} />
+      <AdventureMap pages={pages} problems={problems} editor={editor} />
     </Overlay>}
     {view === 'play' && <Play close={close} pages={pages} />}
     {view === 'share' && <Share close={close} unfinished={problems.length} />}
@@ -108,12 +110,13 @@ export function AdventureBar() {
 
 function Overlay({ title, note, close, children, actions }: { title: string; note?: string; close: () => void; children: React.ReactNode; actions?: React.ReactNode }) {
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    // Escape in a question on top of this one only closes the question.
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element).closest?.('form.modal')) close(); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
   return <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <div className="modal adventure-view" role="dialog" aria-label={title}>
+    <div className={`modal adventure-view ${title.toLowerCase()}`} role="dialog" aria-label={title}>
       <header><strong>{title}</strong>{note && <span>{note}</span>}<div className="spacer" />{actions}<button autoFocus className="icon-btn" title="Close" onClick={close}><Icon name="close" /></button></header>
       {children}
     </div>

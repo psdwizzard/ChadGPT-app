@@ -46,6 +46,8 @@ export type ProjectSettings = {
   targets?: { session?: number; project?: number };
   /** The reader chooses what happens next. See core/adventure.ts. */
   adventure?: boolean;
+  /** Where the writer dragged pages on the adventure map, by page id. */
+  adventureMap?: Record<string, { x: number; y: number }>;
 };
 
 export type SyncTarget = { branch: string; folder: string; pullRequest: boolean };

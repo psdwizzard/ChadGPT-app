@@ -2,7 +2,7 @@
 // passed by marking setup as done, and the clipper stands in for Chad writing to the story,
 // because both go through the same editor lock.
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
+import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -149,6 +149,95 @@ it('writes an adventure by hand and plays it, with every choice leading where it
   await page.getByRole('button', { name: /^Map/ }).click();
   await page.locator('.map-page.ending').waitFor();
   expect(await page.getByLabel('To finish').count()).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});
+
+it('builds the adventure on the map: write in a page, move it, draw, rename and remove lines, delete a page', async () => {
+  const story = path.join(base, 'data/Documents/ChadGPT/The Cave');
+  const file = (name: string) => fs.readFileSync(path.join(story, 'Manuscript', `${name}.md`), 'utf8');
+  const card = (title: string) => page.locator('.react-flow__node', { hasText: title });
+  const dot = (title: string) => card(title).locator('.react-flow__handle.source');
+  const centre = async (target: Locator) => {
+    const box = (await target.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+  };
+  const writing = page.locator('.map-editor .ProseMirror');
+  await page.getByRole('button', { name: /^Map/ }).click();
+
+  // Clicking a page is enough to type in it.
+  await card('Run home').click();
+  await expect.poll(() => writing.evaluate((el) => el === document.activeElement && el.textContent)).toContain('good day');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Truly.');
+  await expect.poll(() => file('run-home')).toContain('Truly.');
+
+  const before = await centre(card('Run home'));
+  await drag(before, { x: before.x + 150, y: before.y + 60 });
+  await expect.poll(async () => Math.round((await centre(card('Run home'))).x - before.x)).toBeGreaterThan(120);
+  const settings = () => JSON.parse(fs.readFileSync(path.join(story, 'gitscribe.json'), 'utf8'));
+  await expect.poll(() => Object.keys(settings().adventureMap ?? {}).length).toBe(2);
+
+  // An empty spot makes a page, named by the choice that leads there, ready to write in.
+  const start = await centre(dot('The beginning'));
+  await drag(start, { x: start.x - 180, y: start.y + 130 });
+  await page.locator('form.modal input.field').fill('Go inside');
+  await page.keyboard.press('Enter');
+  await card('Go inside').waitFor();
+  await expect.poll(() => writing.evaluate((el) => el === document.activeElement && el.textContent)).toBe('');
+  await page.keyboard.type('It is dark.');
+  await expect.poll(() => file('go-inside')).toContain('It is dark.');
+  expect(file('the-beginning')).toContain('Go inside');
+
+  // Dropping a line anywhere on a page connects it, then asks for the words.
+  await drag(await centre(dot('Go inside')), await centre(card('Run home')));
+  const words = page.locator('.map-editor').getByLabel('Choice 1', { exact: true });
+  await expect.poll(() => words.evaluate((el) => el === document.activeElement)).toBe(true);
+  await page.keyboard.type('Run for it');
+  await page.locator('.map-choice', { hasText: 'Run for it' }).waitFor();
+  const home = /^id: (.+)$/m.exec(file('run-home'))![1];
+  await expect.poll(() => file('go-inside')).toMatch(new RegExp(`text: Run for it\\s+to: ${home}`));
+  await page.waitForTimeout(700);
+  await shot('7-map');
+
+  // Removing a line keeps the words, and the next line drawn picks them up again.
+  await page.locator('.map-choice', { hasText: 'Run for it' }).hover();
+  await page.locator('.map-choice', { hasText: 'Run for it' }).getByTitle('Remove this line').click();
+  await page.locator('.map-choice', { hasText: 'Run for it' }).waitFor({ state: 'detached' });
+  await expect.poll(() => file('go-inside')).not.toContain(home);
+  expect(file('go-inside')).toContain('Run for it');
+  await drag(await centre(dot('Go inside')), await centre(card('Run home')));
+  await page.locator('.map-choice', { hasText: 'Run for it' }).waitFor();
+
+  // Closing and opening the map again keeps the arrangement and the text.
+  await page.keyboard.press('Escape');
+  await page.locator('.adventure-view').waitFor({ state: 'detached' });
+  await page.locator('.book-pane .ProseMirror').waitFor();
+  const pinned = settings().adventureMap;
+  await page.getByRole('button', { name: /^Map/ }).click();
+  await card('Go inside').waitFor();
+  expect(settings().adventureMap).toEqual(pinned);
+  const reopened = await page.evaluate((root) => window.gitscribe!.invoke('openProject', root), story) as { settings: { adventureMap?: object } };
+  expect(reopened.settings.adventureMap).toEqual(pinned);
+
+  // Escape in the question closes the question, not the map.
+  await page.getByRole('button', { name: 'New page', exact: true }).last().click();
+  await page.locator('form.modal input.field').press('Escape');
+  await page.locator('form.modal').waitFor({ state: 'detached' });
+  expect(await page.locator('.adventure-map').count()).toBe(1);
+
+  page.once('dialog', (d) => void d.accept());
+  await card('Go inside').click();
+  await expect.poll(() => writing.textContent()).toBe('It is dark.');
+  await page.getByRole('button', { name: 'Delete this page' }).click();
+  await card('Go inside').waitFor({ state: 'detached' });
+  expect(fs.existsSync(path.join(story, 'Manuscript/go-inside.md'))).toBe(false);
   await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
 });

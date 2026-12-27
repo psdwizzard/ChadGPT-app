@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { adventureMap, isAdventure, numberedPages, pageChoices } from '../core/adventure';
+import { adventureMap, isAdventure, numberedPages, pageChoices, placePages } from '../core/adventure';
 import { buildAdventure, buildHtml, collect, printedAdventure } from '../core/compile';
 import { buildDocx } from '../core/docx';
 import { createDoc, createProject, readDoc, renameNode, saveDoc, trashNode } from '../core/project';
@@ -46,6 +46,18 @@ it('maps loops, endings, loose ends and pages nothing leads to', async () => {
   expect(adventureMap(await docs()).pages[0].choices[1].to).toBe(eaten.meta.id);
   await trashNode(root, 'Manuscript/bear.md');
   expect(adventureMap(await docs()).problems.filter((p) => p.path === mouth.path)).toHaveLength(1);
+});
+
+it('leaves pages where the writer put them, and finds a free spot for new ones', async () => {
+  const { mouth, dark, eaten } = await cave();
+  const { pages } = adventureMap(await docs());
+  const pins = { [mouth.meta.id]: { x: 500, y: 40 }, [dark.meta.id]: { x: 500, y: 210 } };
+  const at = placePages(pages, pins);
+  expect(at.get(mouth.meta.id)).toEqual({ x: 500, y: 40 });
+  expect(at.get(dark.meta.id)).toEqual({ x: 500, y: 210 });
+  // The spot under Cave mouth is taken, so it goes beside it rather than on top.
+  expect(at.get(eaten.meta.id)).toEqual({ x: 710, y: 210 });
+  expect(placePages(pages, { gone: { x: 1, y: 1 } })).toEqual(placePages(pages));
 });
 
 it('treats a book as an adventure when the writer says so, or else when it has choices', async () => {

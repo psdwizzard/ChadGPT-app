@@ -436,6 +436,7 @@ function mergeSettings(ours: string, theirs: string): string {
     const b = JSON.parse(theirs);
     const seen = new Set((a.collections ?? []).map((c: { name: string; query: string }) => c.name + '\u0000' + c.query));
     a.collections = [...(a.collections ?? []), ...(b.collections ?? []).filter((c: { name: string; query: string }) => !seen.has(c.name + '\u0000' + c.query))];
+    if (b.adventureMap) a.adventureMap = { ...b.adventureMap, ...a.adventureMap };
     return JSON.stringify(a, null, 2) + '\n';
   } catch {
     return ours;

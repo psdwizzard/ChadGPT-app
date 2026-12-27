@@ -54,6 +54,41 @@ export function adventureMap(docs: Doc[]) {
   return { pages, problems, endings: pages.filter((p) => p.ending).length };
 }
 
+export type Point = { x: number; y: number };
+/** Room for one page on the map. */
+export const PAGE_GAP = { x: 210, y: 170 };
+
+/**
+ * Where each page goes on the map. Rows are choices from the start, and pages no path leads to sit in
+ * a last row of their own. Once the writer has placed pages by hand those stay put, and a new page
+ * goes under the one that leads to it.
+ */
+export function placePages(pages: AdventurePage[], pins: Record<string, Point> = {}): Map<string, Point> {
+  const deepest = Math.max(0, ...pages.map((p) => p.steps ?? 0));
+  const row = (page: AdventurePage) => page.steps ?? deepest + 1;
+  const at = new Map(pages.flatMap((p) => pins[p.id] ? [[p.id, pins[p.id]] as const] : []));
+  const leadHere = (page: AdventurePage) => pages.filter((p) => at.has(p.id) && p.choices.some((c) => c.to === page.id));
+  if (at.size) {
+    for (const page of pages.filter((p) => !at.has(p.id)).sort((a, b) => row(a) - row(b))) {
+      const [parent] = leadHere(page);
+      const above = parent ? at.get(parent.id)! : { x: 0, y: Math.max(...[...at.values()].map((p) => p.y)) };
+      const spot = { x: above.x, y: above.y + PAGE_GAP.y };
+      while ([...at.values()].some((p) => Math.abs(p.x - spot.x) < PAGE_GAP.x && Math.abs(p.y - spot.y) < 80)) spot.x += PAGE_GAP.x;
+      at.set(page.id, spot);
+    }
+    return at;
+  }
+  for (let y = 0; y <= deepest + 1; y++) {
+    // Under the pages that lead here, so lines cross less.
+    const order = pages.filter((p) => row(p) === y).map((page) => {
+      const parents = leadHere(page);
+      return { page, pull: parents.reduce((sum, p) => sum + at.get(p.id)!.x, 0) / (parents.length || 1) };
+    }).sort((a, b) => a.pull - b.pull);
+    order.forEach(({ page }, i) => at.set(page.id, { x: (i - (order.length - 1) / 2) * PAGE_GAP.x, y: y * PAGE_GAP.y }));
+  }
+  return at;
+}
+
 /** Where a page sits in the playable web page. */
 export const playAnchor = (id: string) => `p-${id.replace(/[^\w-]/g, '')}`;
 

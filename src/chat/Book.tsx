@@ -12,7 +12,7 @@ import { useMarkdownEditor } from '../app/useMarkdownEditor';
 import { Icon } from './Icon';
 import { report, type Session, type Thread } from './session';
 import { ReadingBar, ReadPassage } from './Playback';
-import { AdventureBar, Choices, useAdventure } from './Adventure';
+import { AdventureBar, Choices, useAdventure, type AdventureView } from './Adventure';
 import { isFrontMatter } from '../../core/adventure';
 
 const sections = {
@@ -53,6 +53,7 @@ export function Book({ session }: { session: Session }) {
   const list = pages[tab];
   const index = list.findIndex((p) => p.path === path);
   const adventure = useAdventure() && tab === 'Book';
+  const [view, setView] = useState<AdventureView>();
   const { type } = sections[tab];
   const label = adventure ? 'page' : sections[tab].label;
   const select = useStore((s) => s.select);
@@ -78,6 +79,7 @@ export function Book({ session }: { session: Session }) {
     } catch (error) { report(error); }
   }
 
+  const page = index >= 0 && <BookPage key={path} adventure={adventure} caption={caption()} thread={thread} session={session} onAsk={() => setView(undefined)} />;
   return (
     <section className="book-pane" aria-label="Story" inert={locked}>
       <nav className="book-tabs drag-bar" aria-label="Story sections">
@@ -90,7 +92,7 @@ export function Book({ session }: { session: Session }) {
         <button className="icon-btn" title={`New ${label}`} onClick={add}><Icon name="plus" /></button>
         <button className="icon-btn narrow-only" title="Back to chat" onClick={() => session.use.setState({ showBook: false })}><Icon name="close" /></button>
       </nav>
-      {adventure && <AdventureBar />}
+      {adventure && <AdventureBar view={view} setView={setView} editor={page} />}
       {index >= 0 ? <>
         <div className="page-nav">
           <button className="icon-btn" title={`Previous ${label}`} disabled={!index} onClick={() => void select(list[index - 1].path, 'doc')}><Icon name="left" /></button>
@@ -101,7 +103,7 @@ export function Book({ session }: { session: Session }) {
           </label>
           <button className="icon-btn" title={`Next ${label}`} disabled={index === list.length - 1} onClick={() => void select(list[index + 1].path, 'doc')}><Icon name="right" /></button>
         </div>
-        <BookPage key={path} adventure={adventure} caption={caption()} thread={thread} session={session} />
+        {!(adventure && view === 'map') && page}
       </> : <div className="blank-book">
         <Icon name="book" size={32} />
         <button className="btn" onClick={add}>New {label}</button>
@@ -110,7 +112,7 @@ export function Book({ session }: { session: Session }) {
   );
 }
 
-function BookPage({ caption, adventure, thread, session }: { caption: string; adventure: boolean; thread?: Thread; session: Session }) {
+function BookPage({ caption, adventure, thread, session, onAsk }: { caption: string; adventure: boolean; thread?: Thread; session: Session; onAsk: () => void }) {
   const doc = useStore((s) => s.doc)!;
   const version = useStore((s) => s.docVersion);
   const locked = doc.meta.status === 'Locked';
@@ -130,7 +132,7 @@ function BookPage({ caption, adventure, thread, session }: { caption: string; ad
         <div className="page-rule" />
         <EditorContent editor={editor} />
         {adventure && !isFrontMatter(doc.meta.title) && <Choices doc={doc} locked={locked || storyLocked} />}
-        {editor && !storyLocked && <Selection editor={editor} doc={doc} thread={thread} session={session} />}
+        {editor && !storyLocked && <Selection editor={editor} doc={doc} thread={thread} session={session} onAsk={onAsk} />}
       </div>
     </DropZone>
     <ReadingBar book />
@@ -149,7 +151,7 @@ export function passage(editor: Editor, doc: Doc): PassageRef {
   };
 }
 
-function Selection({ editor, doc, thread, session }: { editor: Editor; doc: Doc; thread?: Thread; session: Session }) {
+function Selection({ editor, doc, thread, session, onAsk }: { editor: Editor; doc: Doc; thread?: Thread; session: Session; onAsk: () => void }) {
   const [position, setPosition] = useState<{ left: number; top: number }>();
   useEffect(() => {
     const scroller = editor.view.dom.closest('.editor-scroll')!;
@@ -177,6 +179,7 @@ function Selection({ editor, doc, thread, session }: { editor: Editor; doc: Doc;
   return <div className="passage-bubble" style={position} onMouseDown={(e) => e.preventDefault()}>
     <button disabled={!thread || thread.use.getState().sending} onClick={() => {
       thread?.edit({ passage: passage(editor, doc) });
+      onAsk();
       session.use.setState({ showBook: false });
       requestAnimationFrame(() => document.getElementById('chat-draft')?.focus());
     }}>Ask Chad</button>

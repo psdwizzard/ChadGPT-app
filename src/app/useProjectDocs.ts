@@ -26,6 +26,12 @@ export function refreshDocs(delay = 300) {
   }, delay);
 }
 
+// Leaving a page must not show its older saved text until the next refresh.
+useStore.subscribe(({ doc }, { doc: left }) => {
+  const { docs } = useDocsCache.getState();
+  if (left && docs && doc?.path !== left.path) useDocsCache.setState({ docs: docs.map((d) => d.path === left.path ? { ...d, ...left } : d) });
+});
+
 /** Subscribe to the project's documents. Pass false to avoid loading while hidden. */
 export function useProjectDocs(active = true) {
   const stamp = useStore((s) => s.contentStamp);
