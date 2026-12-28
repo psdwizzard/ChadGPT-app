@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ModuleContext, SpendAnswer, SpendRequest } from '../../core/contract';
+import type { ModuleContext, SpendAnswer, SpendRequest, ToolCallContext } from '../../core/contract';
 import { isObject, payloads, type Fields } from './result';
 import type { FalSession } from './session';
 
@@ -89,7 +89,7 @@ export class SpendGate {
     return spendFreely === 'all' || !!spendFreely?.includes(chatId);
   }
 
-  async approve(session: FalSession, tools: Set<string>, name: string, args: Fields, chatId: string, signal: AbortSignal) {
+  async approve(session: FalSession, tools: Set<string>, name: string, args: Fields, { chatId, root }: ToolCallContext, signal: AbortSignal) {
     const jobs = name === 'submit_jobs' ? args.requests : [args];
     if (!Array.isArray(jobs) || !jobs.length || jobs.length > 16 ||
         !jobs.every(job => isObject(job) && typeof job.endpoint_id === 'string' && job.endpoint_id.trim())) return false;
@@ -118,7 +118,7 @@ export class SpendGate {
     signal.addEventListener('abort', deny, { once: true });
     this.pending.set(request.id, { chatId, resolve });
     try {
-      this.ctx.emit({ type: 'spend-request', request });
+      this.ctx.emit({ type: 'spend-request', request, root });
       return await promise;
     } finally {
       clearTimeout(timer);

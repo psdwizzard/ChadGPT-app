@@ -86,10 +86,7 @@ export class StoryStore {
   }
 
   write<T>(fn: () => Promise<T>) {
-    return this.ctx.writeStory(async root => {
-      if (root !== this.root) throw new Error('Reopen the story to save this chat.');
-      return { paths: [], value: await fn() };
-    });
+    return this.ctx.writeStory(async () => ({ paths: [], value: await fn() }));
   }
 
   async info(id: string) {

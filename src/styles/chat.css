@@ -64,6 +64,8 @@
 .project { margin-bottom: 4px; }
 .project-row button:first-child { display: flex; align-items: center; gap: 9px; font-weight: 550; color: var(--text-2); }
 .project.here > .project-row button:first-child { color: var(--text); }
+.mark { flex: none; width: 8px; height: 8px; margin: 0 8px; border-radius: 50%; background: var(--accent); }
+.mark.working { animation: filing 1.4s ease-in-out infinite; }
 .project-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-chats { margin-left: 18px; padding-left: 8px; border-left: 1px solid var(--border); }
 .project-chats .chat-row, .project-chats .more-chats { min-height: 32px; font-size: 13px; }
@@ -158,7 +160,7 @@
 .filing .stop-reading:hover { filter: brightness(1.08); }
 .book-pane .reading { margin-top: 8px; }
 @keyframes filing { 50% { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { .filing .pulse { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .filing .pulse, .mark.working { animation: none; } }
 .change-group { margin-top: 14px; }
 .change-group > button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--border-strong); background: var(--card); padding: 12px 14px; border-radius: 13px; font-size: 14px; font-weight: 550; }
 .change-title, .change-actions, .pinned, .composer-actions, .chat-files, .chat-files button, .model-picker { display: flex; align-items: center; gap: 8px; }
@@ -334,8 +336,9 @@
 .adventure-map .react-flow__edgelabel-renderer { z-index: 1001; }
 .map-choice button { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .map-choice button:hover { color: var(--accent); }
-.map-choice .cut { display: none; margin-left: 5px; }
-.map-choice:hover .cut, .map-choice .cut:focus-visible { display: grid; }
+/* Always there: appearing on hover would move the label out from under the pointer. */
+.map-choice .cut { display: grid; margin-left: 5px; opacity: .4; }
+.map-choice:hover .cut, .map-choice .cut:focus-visible { opacity: 1; }
 .map-problems { width: 230px; max-height: 50vh; overflow: auto; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel); font-size: 13px; }
 .map-problems summary { cursor: pointer; font-weight: 600; }
 .map-problems button, .share-list button { display: block; width: 100%; padding: 9px 10px; margin-bottom: 4px; border: 0; border-radius: 9px; background: transparent; text-align: left; }

@@ -88,6 +88,14 @@ export const standaloneSaves = new Set<Promise<void>>();
 export const pendingSections = new Set<() => Promise<void>>();
 const settleSaves = () => Promise.all([...standaloneSaves]);
 
+const holds = new Set<'write' | 'switch'>();
+/** The editor pauses while Chad writes in this book and while the books change over. Either can end first. */
+export function holdStory(by: 'write' | 'switch', on: boolean) {
+  if (on) holds.add(by);
+  else holds.delete(by);
+  useStore.setState({ storyLocked: holds.size > 0 });
+}
+
 /** Blur commits title edits. Unfocused sections can still have a debounce timer. */
 export async function flushEditors() {
   const focused = document.activeElement;

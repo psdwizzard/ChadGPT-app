@@ -6,11 +6,10 @@ import { api } from '../app/api';
 import { GitHubSignIn } from './Accounts';
 import { Icon } from './Icon';
 import { openFromGitHub } from './openProject';
-import type { Session } from './session';
 
 const kinds = { story: '', empty: 'Empty, ready to start', other: 'Not set up for writing' };
 
-export function GitHubProjects({ link, session, close }: { link: boolean; session?: Session; close: () => void }) {
+export function GitHubProjects({ link, close }: { link: boolean; close: () => void }) {
   const [github, setGithub] = useState<GitHubStatus>();
   const [code, setCode] = useState<DeviceCode>();
   const [stories, setStories] = useState<GitHubStory[]>();
@@ -46,7 +45,7 @@ export function GitHubProjects({ link, session, close }: { link: boolean; sessio
         </>}
         {link && github?.signedIn && <form onSubmit={(e) => {
           e.preventDefault();
-          void act('link', async () => { if (await openFromGitHub(await api.githubStory(query), session)) close(); });
+          void act('link', async () => { await openFromGitHub(await api.githubStory(query)); close(); });
         }}>
           <input autoFocus className="field" placeholder="https://github.com/name/story" aria-label="Git link" value={query} disabled={opening} onChange={(e) => setQuery(e.target.value)} />
           <button className="btn primary" disabled={opening || !query.trim()}>{opening ? 'Opening…' : 'Add'}</button>
@@ -56,7 +55,7 @@ export function GitHubProjects({ link, session, close }: { link: boolean; sessio
           <div className="github-list">
             {shown.map((story) => {
               const [owner, name] = story.repo.split('/');
-              return <button key={story.repo} disabled={!!busy || story.kind === 'other'} onClick={() => void act(story.repo, async () => { if (await openFromGitHub(story, session)) close(); })}>
+              return <button key={story.repo} disabled={!!busy || story.kind === 'other'} onClick={() => void act(story.repo, async () => { await openFromGitHub(story); close(); })}>
                 <b title={story.repo}>{name}{owner !== github?.login && <small> from {owner}</small>}</b>
                 <span>{busy === story.repo ? 'Opening…' : kinds[story.kind] || new Date(story.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
               </button>;

@@ -174,14 +174,14 @@ async function fixture() {
       scenario.wrongStateStatus = (await nativeFetch(wrong)).status;
       if (!scenario.pending) await nativeFetch(target);
     },
-    async writeStory(fn) {
-      const result = await fn(scenario.root);
+    async writeStory(fn, book = scenario.root) {
+      const result = await fn(book!);
       writes.push(result.paths);
       return result.value;
     },
     gitLocked: fn => fn(),
   };
-  const turn: ToolCallContext = { chatId: 'chat', messageId: 'message', signal: stop.signal, addChange: change => changes.push(change) };
+  const turn: ToolCallContext = { root: dir, chatId: 'chat', messageId: 'message', signal: stop.signal, addChange: change => changes.push(change) };
   const app = createFalModule(ctx);
   async function tools() {
     await app.api.connectFal();
@@ -415,6 +415,20 @@ it('collects a video that outlasts run_model, and hands back the ticket when tim
   const reply = await tools.run_model.call({ endpoint_id: 'test/film', input: {} }, f.turn);
   expect(reply.text).toMatch(/Still being made.*never submit.*film-7/s);
   expect(f.calls.slice(-4).map(c => c.name)).toEqual(['run_model', 'wait_for_jobs', 'wait_for_jobs', 'wait_for_jobs']);
+});
+
+it('saves into the book the chat belongs to when another one is open', async () => {
+  const f = await fixture();
+  const tools = await f.tools();
+  const other = await fs.mkdtemp(path.join(os.tmpdir(), 'fal-other-'));
+  onTestFinished(() => fs.rm(other, { recursive: true, force: true }));
+  const pending = tools.run_model.call(args, f.turn);
+  await f.nextCard();
+  f.scenario.root = other;
+  await f.app.api.answerSpend(f.cards[0].id, 'once');
+  expect((await pending).isError).toBeUndefined();
+  expect(await fs.readFile(path.join(f.dir, f.changes[0].path), 'utf8')).toBe('/files/picture.png');
+  expect(await fs.readdir(other)).toEqual([]);
 });
 
 it('ends the wait when a video fails or the writer presses Stop', async () => {

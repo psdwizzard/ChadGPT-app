@@ -107,7 +107,6 @@ async function store(ctx: ModuleContext, root: string, turn: ToolCallContext, si
     const summary = `Saved ${kind}${large ? ' on this computer only. This file is not backed up.' : '.'}`;
     const change = await ctx.writeStory<StoryChange | undefined>(async current => {
       signal.throwIfAborted();
-      if (current !== root) throw new Error('The open story changed.');
       let folder = current;
       for (const part of dir.split('/')) {
         folder = path.join(folder, part);
@@ -127,7 +126,7 @@ async function store(ctx: ModuleContext, root: string, turn: ToolCallContext, si
         id: ulid(), kind: 'media', path: rel, title: `fal ${kind}`, docType: kind, summary, certainty: 'idea',
       };
       return { paths: [rel], change: added, value: added };
-    });
+    }, root);
     if (change) turn.addChange(change);
     return `${rel} — ${summary}`;
   } finally {

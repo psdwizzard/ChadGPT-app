@@ -79,7 +79,7 @@ function lines(pages: AdventurePage[], at: Map<string, Point>): ChoiceEdge[] {
   const placed: { x: number; y: number; w: number }[] = [];
   const lane = (from: string, to: string, label: string) => {
     const a = at.get(from)!, b = at.get(to)!;
-    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, w = label.length * 6.2 + 12;
+    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, w = label.length * 6.2 + 28;
     const dy = [0, 22, -22, 44, -44].find((d) => placed.every((p) => Math.abs(p.y - y - d) >= 20 || Math.abs(p.x - x) >= (p.w + w) / 2)) ?? 0;
     placed.push({ x, y: y + dy, w });
     return dy;
@@ -145,11 +145,11 @@ export function AdventureMap({ pages, problems, editor }: { pages: AdventurePage
     await write(path);
   }
 
-  const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle, toNode }) => {
+  const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle }) => {
     const point = 'changedTouches' in event ? event.changedTouches[0] : event;
     const under = document.elementFromPoint(point.clientX, point.clientY);
-    // Anywhere on a page counts, not only its dot.
-    const over = under?.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? toNode?.id;
+    // Anywhere on a page counts, not only its dot. React Flow's own nearest page can be one that is far away.
+    const over = under?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
     const page = (id?: string) => pages.find((p) => p.id === id);
     const start = page(fromNode?.id), end = page(over);
     if (!start || start === end) return;
@@ -174,7 +174,7 @@ export function AdventureMap({ pages, problems, editor }: { pages: AdventurePage
   return <div className="adventure-map">
     <div className="map-canvas" ref={canvas}>
       {pages.length > 0 && <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView fitViewOptions={{ maxZoom: 1, padding: 0.15 }} minZoom={0.1}
-        proOptions={{ hideAttribution: true }} deleteKeyCode={null} connectOnClick={false} connectionRadius={30} nodeDragThreshold={4}
+        proOptions={{ hideAttribution: true }} deleteKeyCode={null} connectOnClick={false} connectionRadius={0} nodeDragThreshold={4}
         onInit={(instance) => { flow.current = instance; }}
         onNodesChange={onNodesChange}
         onNodeDragStop={(_e, _node, moved) => void pin(Object.fromEntries(moved.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }])))}

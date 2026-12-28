@@ -92,7 +92,7 @@ export function Composer({ thread, chat, session }: Props) {
       try {
         if (file.size > 95 * 1024 * 1024) throw new Error('Choose a file smaller than 95 MB.');
         const data = new Uint8Array(await file.arrayBuffer());
-        const saved = await api.attachFile(data, file.name, file.type || 'application/octet-stream');
+        const saved = await api.attachFile(data, file.name, file.type || 'application/octet-stream', session.root);
         thread.edit({ attachments: [...thread.use.getState().draft.attachments, saved] });
       } catch (error) { report(error); }
     }

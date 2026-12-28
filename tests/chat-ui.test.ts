@@ -8,7 +8,7 @@ import type { ChadEvent, ChatInfo, ChatMessage, SendInput, StoryChange } from '.
 import type { Doc } from '../core/types';
 import { Markdown } from '../src/chat/Markdown';
 import { bookPages, passage } from '../src/chat/Book';
-import { Session, Thread } from '../src/chat/session';
+import { dispatch, Session, sessionFor, sessions, Thread, useWork } from '../src/chat/session';
 import { flushEditors, pendingSections, reloadStory, useStore } from '../src/app/store';
 
 // Browser fixture too: bundled only by the test harness, never imported by the app.
@@ -102,6 +102,8 @@ export function fakeBridge() {
 afterEach(() => {
   delete window.gitscribe;
   useStore.setState(useStore.getInitialState(), true);
+  useWork.setState(useWork.getInitialState(), true);
+  sessions.clear();
   pendingSections.clear();
   vi.restoreAllMocks();
 });
@@ -129,7 +131,8 @@ describe('conversation', () => {
   it('keeps a draft isolated across chat switches and retires unanswered spend requests on stop', async () => {
     const { bridge } = fakeBridge();
     const session = new Session();
-    bridge.onChadEvent((e) => session.event(e));
+    sessions.set('', session);
+    bridge.onChadEvent(dispatch);
     await session.start();
     const thread = session.use.getState().current!;
     await vi.waitFor(() => expect(thread.use.getState().loading).toBe(false));
@@ -138,10 +141,42 @@ describe('conversation', () => {
     expect(session.use.getState().current?.use.getState().draft.text).toBe('');
     session.open('0');
     await thread.send();
-    expect(session.use.getState().requests[0]?.priceUsd).toBe(0.04);
+    expect(useWork.getState().requests[0]?.priceUsd).toBe(0.04);
     await bridge.invoke('stopTurn', '0');
-    expect(session.use.getState().requests).toEqual([]);
+    expect(useWork.getState().requests).toEqual([]);
     expect(thread.use.getState().history.at(-1)?.status).toBe('stopped');
+  });
+
+  it('keeps a reply, a draft and a charge from a book left behind, and marks what finished there', async () => {
+    const { bridge, emit } = fakeBridge();
+    bridge.onChadEvent(dispatch);
+    const info = (root: string, name: string) => ({ root, settings: { name, version: 1 as const, statuses: [], labels: [] }, target: { branch: 'main', folder: '', pullRequest: false } });
+    const book = info('Lighthouse', 'Salt & Stone');
+    useStore.setState({ project: book });
+    const session = sessionFor(book);
+    await session.start();
+    const thread = session.use.getState().current!;
+    await vi.waitFor(() => expect(thread.use.getState().loading).toBe(false));
+    thread.edit({ text: 'Go on.' });
+    await thread.send();
+    thread.edit({ text: 'Not sent yet' });
+    expect(useWork.getState().working).toEqual({ 0: 'Lighthouse' });
+    const id = thread.use.getState().live!.id;
+    useStore.setState({ project: info('Other', 'Other') });
+    const at = { chatId: '0', messageId: id, root: 'Lighthouse' };
+    emit({ type: 'chat-delta', ...at, text: ' More.' });
+    emit({ type: 'spend-request', root: 'Lighthouse', request: { id: 'p', chatId: '0', title: 'Draw', model: 'Ink' } });
+    expect(useWork.getState().requests).toMatchObject([{ id: 'p', root: 'Lighthouse' }]);
+    emit({ type: 'chat-done', chatId: '0', root: 'Lighthouse', message: { id, role: 'assistant', text: 'The end.', createdAt: 1, status: 'done' } });
+    expect(useWork.getState()).toEqual({ working: {}, fresh: { 0: 'Lighthouse' }, requests: [] });
+    expect(useStore.getState().toasts.at(-1)?.text).toBe('Chad finished “The keeper’s secret” in Salt & Stone.');
+    useStore.setState({ project: book });
+    expect(sessionFor(book)).toBe(session);
+    await session.start();
+    expect(session.use.getState().current).toBe(thread);
+    expect(thread.use.getState()).toMatchObject({ draft: { text: 'Not sent yet' } });
+    expect(thread.use.getState().history.at(-1)?.text).toBe('The end.');
+    expect(useWork.getState().fresh).toEqual({});
   });
 
   it('renders formatting while refusing HTML, scripts, remote images and unsafe links', () => {

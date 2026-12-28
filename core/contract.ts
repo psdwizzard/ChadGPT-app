@@ -199,7 +199,8 @@ export interface StoryApi {
   sendMessage(input: SendInput): Promise<{ user: ChatMessage; assistant: ChatMessage }>;
   stopTurn(chatId: string): Promise<void>;
   searchChats(query: string): Promise<ChatHit[]>;
-  attachFile(data: Uint8Array, name: string, mime: string): Promise<Attachment>;
+  /** `root` is the book the chat belongs to: a slow file must not follow the writer into another one. */
+  attachFile(data: Uint8Array, name: string, mime: string, root?: string): Promise<Attachment>;
   undoChange(chatId: string, messageId: string, changeId: string): Promise<StoryChange>;
   filingStatus(): Promise<FilingStatus>;
   stopFiling(): Promise<FilingStatus>;
@@ -270,7 +271,8 @@ export type ChadApi = BrainApi & StoryApi & FalApi & VoiceApi & AccountApi & Cli
 
 // ---- events, main process to UI ------------------------------------------------------------
 
-export type ChadEvent =
+/** `root` names the book an event belongs to. Chad can be at work in several, not only in the open one. */
+export type ChadEvent = { root?: string } & (
   | { type: 'chat-delta'; chatId: string; messageId: string; text: string }
   | { type: 'chat-activity'; chatId: string; messageId: string; id: string; label: string; status: 'running' | 'done' | 'error' }
   | { type: 'chat-change'; chatId: string; messageId: string; change: StoryChange }
@@ -278,12 +280,12 @@ export type ChadEvent =
   | { type: 'chat-done'; chatId: string; message: ChatMessage }
   | { type: 'chat-updated'; chat: ChatInfo }
   | { type: 'chat-compacting'; chatId: string; active: boolean }
-  /** Files changed on disk by Chad or the clipper. Reload the binder and any open copy. */
+  /** Files changed on disk in the open book by Chad or the clipper. Reload the binder and any open copy. */
   | { type: 'story-changed'; paths: string[]; change?: StoryChange }
   | { type: 'filing'; status: FilingStatus }
   | { type: 'spend-request'; request: SpendRequest }
   | { type: 'install'; target: BrainId | 'voice'; label: string; /** 0 to 1 */ progress?: number }
-  | { type: 'voice-status'; status: VoiceStatus };
+  | { type: 'voice-status'; status: VoiceStatus });
 
 // ---- wiring between main-process modules ---------------------------------------------------
 
@@ -303,14 +305,19 @@ export interface ModuleContext {
   /**
    * The only way to change story files from the main process. Pauses the editor, saves what the
    * writer typed, runs `fn` alone, then tells the UI to reload `paths` and resumes the editor.
+   * `book` is the story to write in, open or not. The default is the open one.
    */
-  writeStory<T>(fn: (root: string) => Promise<{ paths: string[]; change?: StoryChange; value: T }>): Promise<T>;
+  writeStory<T>(fn: (root: string) => Promise<{ paths: string[]; change?: StoryChange; value: T }>, book?: string | null): Promise<T>;
   /** Run a git operation; never overlaps another one or a sync. */
   gitLocked<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /** A tool offered to the brain through the app's MCP server. */
-export type ToolCallContext = { chatId: string; messageId: string; signal: AbortSignal; addChange(change: StoryChange): void };
+export type ToolCallContext = {
+  /** The book this call works on, which may not be the open one. */
+  root: string;
+  chatId: string; messageId: string; signal: AbortSignal; addChange(change: StoryChange): void;
+};
 export type BrainTool = {
   name: string;
   description: string;

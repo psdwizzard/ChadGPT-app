@@ -17,16 +17,14 @@ function offeredTool(ctx: ModuleContext, session: FalSession, gate: SpendGate, t
     ...tool,
     async call(args, turn) {
       const signal = AbortSignal.any([turn.signal, session.signal]);
-      const root = ctx.root();
-      if (!root) return { isError: true, text: 'Open a story first.' };
+      const { root } = turn;
       const deadline = Date.now() + PATIENCE;
       try {
         signal.throwIfAborted();
-        if (paid && !await gate.approve(session, tools, name, args, turn.chatId, signal)) {
+        if (paid && !await gate.approve(session, tools, name, args, turn, signal)) {
           return { isError: true, text: 'Not approved. Nothing was sent for generation. Do not ask again this turn.' };
         }
         signal.throwIfAborted();
-        if (ctx.root() !== root) return { isError: true, text: 'The open story changed. Try again there.' };
         const result = await session.call(name, args, signal);
         const text = replyText(result);
         if (result.isError) return { text, isError: true };
@@ -72,7 +70,7 @@ export function createFalModule(ctx: ModuleContext): Module<FalApi> & { source: 
           offeredTool(ctx, current, gate, names, {
             name: tool.name, inputSchema: tool.inputSchema, description: `fal: ${tool.description ?? tool.name}`,
           }));
-        return names.has('upload_file') ? [...offered, uploadTool(current, ctx.root)] : offered;
+        return names.has('upload_file') ? [...offered, uploadTool(current)] : offered;
       } catch {
         // An offline optional service must never stop a writing turn.
         return [];

@@ -180,6 +180,7 @@ export class Organizer {
       }
     });
     const call: ToolCallContext = {
+      root: store.root,
       get chatId() { return current.chatId; },
       get messageId() { return current.messageId; },
       signal,
@@ -196,7 +197,7 @@ export class Organizer {
         current = this.state!.jobs[0];
         const { brain, model, effort } = await this.model(current.chatId);
         const instructions = `${organizerInstructions}\nStory brief (partial):\n${await storyBrief(store)}`;
-        const grant = await server.grant(call, organizerTools(store, this, (origin) => { current = origin; }), [], () => store.ctx.root() === store.root);
+        const grant = await server.grant(call, organizerTools(store, this, (origin) => { current = origin; }), []);
         let full = false;
         try {
           const turn: BrainTurn = { brain, model, effort, threadId, instructions, images: [], mcp: grant.mcp, signal,

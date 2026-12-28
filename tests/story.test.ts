@@ -57,8 +57,8 @@ beforeEach(async () => {
     secrets: { get: () => undefined, set() {} }, async openExternal() { throw new Error('Unexpected browser'); },
     async gitLocked(fn) { return fn(); },
     emit(event) { events.push(event); if (event.type === 'chat-done') finish(event.message); },
-    async writeStory(fn) {
-      const next = lock.then(() => fn(root));
+    async writeStory(fn, book = root) {
+      const next = lock.then(() => fn(book!));
       lock = next.then(() => {}, () => {});
       const { paths, change, value } = await next;
       if (paths.length) ctx.emit({ type: 'story-changed', paths, change });
@@ -659,6 +659,54 @@ it('compacts with tools before a fresh thread, preserves every message and recov
     yield { type: 'done' };
   };
   await send(other.id, 'What was the lock made of?');
+});
+
+it('keeps Chad and the organizer working in two books and two chats at once, each in its own', async () => {
+  const first = root, second = path.join(base, 'second');
+  await createProject(second, 'The Tide');
+  const gates = { fog: Promise.withResolvers<void>(), tide: Promise.withResolvers<void>(), side: Promise.withResolvers<void>() };
+  run = async function* (turn) {
+    const name = (['fog', 'tide', 'side'] as const).find(n => turn.prompt.includes(`about ${n}`))!;
+    yield { type: 'delta', text: `${name} one` };
+    await gates[name].promise;
+    const c = await client(turn);
+    await tool(c, 'create_document', { title: `The ${name}`, type: 'scene', text: `All about ${name}.` });
+    await c.close();
+    yield { type: 'delta', text: `, ${name} two` };
+    yield { type: 'done' };
+  };
+  finish = () => undefined;
+  const wait = (id: string) => vi.waitFor(() => {
+    const event = events.find(e => e.type === 'chat-done' && e.chatId === id);
+    if (event?.type !== 'chat-done') throw new Error('not yet');
+    return event;
+  }, { timeout: 10_000 });
+  const fog = await app.api.createChat(), side = await app.api.createChat();
+  await app.api.sendMessage({ chatId: fog.id, text: 'Write a page about fog please' });
+  await app.api.sendMessage({ chatId: side.id, text: 'Write a page about side please' });
+  root = second;
+  const tide = await app.api.createChat();
+  expect((await app.api.listChats()).map(c => c.id)).toEqual([tide.id]);
+  await app.api.sendMessage({ chatId: tide.id, text: 'Write a page about tide please' });
+  // The book left behind finishes while the other is open and still busy.
+  gates.fog.resolve();
+  expect(await wait(fog.id)).toMatchObject({ root: first, message: { status: 'done', text: 'fog one, fog two' } });
+  gates.tide.resolve();
+  expect(await wait(tide.id)).toMatchObject({ root: second, message: { status: 'done' } });
+  // An attachment for the first book, chosen just before leaving it.
+  const file = await app.api.attachFile(new TextEncoder().encode('notes'), 'notes.txt', 'text/plain', first);
+  expect(await fs.readFile(path.join(first, file.path), 'utf8')).toBe('notes');
+  root = first;
+  gates.side.resolve();
+  await wait(side.id);
+  await settled();
+  root = second;
+  await settled();
+  expect((await fs.readdir(path.join(first, 'Manuscript'))).filter(f => f.startsWith('the-')).sort()).toEqual(['the-fog.md', 'the-side.md']);
+  expect((await fs.readdir(path.join(second, 'Manuscript'))).filter(f => f.startsWith('the-'))).toEqual(['the-tide.md']);
+  expect((await app.api.readChat(tide.id)).at(-1)).toMatchObject({ text: 'tide one, tide two', status: 'done' });
+  await expect(app.api.readChat(fog.id)).rejects.toThrow('could not be found');
+  for (const e of events) if ('chatId' in e) expect(e.root).toBe(e.chatId === tide.id ? second : first);
 });
 
 it('stops an active reply, keeps the partial text and blocks overlapping turns in one chat', async () => {

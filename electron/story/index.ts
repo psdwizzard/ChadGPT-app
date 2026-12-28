@@ -21,35 +21,33 @@ function decode(data: Uint8Array) {
 export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Module<StoryApi> {
   const server = new StoryServer();
   const active = new Map<string, { controller: AbortController; done: Promise<void> }>();
-  let current: StoryStore | undefined;
-  let organizer: Organizer | undefined;
+  /** Every book opened since the app started. Chad and the organizer keep working in the ones left behind. */
+  const books = new Map<string, { store: StoryStore; organizer: Organizer }>();
   let closed = false;
 
-  function story() {
-    const root = ctx.root();
+  function book(root = ctx.root()) {
     if (!root || closed) throw new Error('Open a story first.');
-    if (current?.root !== root) {
-      void organizer?.close();
-      current = new StoryStore(ctx, root);
-      organizer = new Organizer(current, server, deps);
+    let found = books.get(root);
+    if (!found) {
+      // Bound to this book, whichever one is open later.
+      const store = new StoryStore({ ...ctx, root: () => root, writeStory: fn => ctx.writeStory(fn, root), emit: event => ctx.emit({ ...event, root }) }, root);
+      found = { store, organizer: new Organizer(store, server, deps) };
+      books.set(root, found);
     }
-    return current;
+    return found;
   }
-  function filing() {
-    story();
-    return organizer!;
-  }
+  const story = () => book().store;
 
   const api: StoryApi = {
     async listChats() {
       if (!ctx.root()) return [];
       // Opening a story picks up any filing that was cut short.
-      void filing().resume().catch(() => undefined);
+      void book().organizer.resume().catch(() => undefined);
       return story().list();
     },
-    async filingStatus() { return ctx.root() ? filing().filingStatus() : { active: false, label: '', left: 0 }; },
-    async stopFiling() { return filing().stop(); },
-    async resumeFiling() { return filing().resume(); },
+    async filingStatus() { return ctx.root() ? book().organizer.filingStatus() : { active: false, label: '', left: 0 }; },
+    async stopFiling() { return book().organizer.stop(); },
+    async resumeFiling() { return book().organizer.resume(); },
     async createChat(title) {
       const store = story();
       const { brain, model, effort } = ctx.prefs.get();
@@ -80,7 +78,7 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
       return log.messages.map(m => m.status === 'streaming' && (!active.has(id) || m !== log.messages.at(-1)) ? { ...m, status: 'stopped' } : m);
     },
     async sendMessage(input) {
-      const store = story();
+      const { store, organizer } = book();
       const id = input.chatId;
       if (!input.text.trim() && !input.attachments?.length && !input.passage) throw new Error('Write a message first.');
       if (active.has(id)) throw new Error('Wait for Chad or stop the current reply.');
@@ -103,16 +101,15 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
           await store.append(id, user, assistant);
           return { chat, user, assistant };
         });
-        const partner = filing();
-        void partner.baseline().then(() => runTurn(store, server, partner, deps, chat, user, assistant, controller.signal)).then(async message => {
+        void organizer.baseline().then(() => runTurn(store, server, organizer, deps, chat, user, assistant, controller.signal)).then(async message => {
           // Listed before the reply counts as finished, so closing the app now can't lose it. A
           // failed reply will be sent again; filing it would only hit the same problem.
-          if (message.status !== 'error') await partner.afterTurn(user, message, id).catch(error => console.error('[chadgpt] organizer', error));
+          if (message.status !== 'error') await organizer.afterTurn(user, message, id).catch(error => console.error('[chadgpt] organizer', error));
           cleanup();
-          ctx.emit({ type: 'chat-done', chatId: id, message });
+          store.ctx.emit({ type: 'chat-done', chatId: id, message });
         }, error => {
           cleanup();
-          ctx.emit({ type: 'chat-done', chatId: id, message: { ...assistant, status: 'error', error: messageFor(error) } });
+          store.ctx.emit({ type: 'chat-done', chatId: id, message: { ...assistant, status: 'error', error: messageFor(error) } });
         });
         return { user, assistant };
       } catch (error) {
@@ -126,8 +123,8 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
       await running?.done;
     },
     async searchChats(query) { return ctx.root() ? story().search(query) : []; },
-    async attachFile(data, name, mime) {
-      const store = story();
+    async attachFile(data, name, mime, root) {
+      const { store } = book(root);
       if (!data.byteLength) throw new Error('The file is empty.');
       if (data.byteLength > 95 * 1024 * 1024) throw new Error('Choose a file smaller than 95 MB.');
       let ext = path.extname(name).toLowerCase();
@@ -146,8 +143,7 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
         mime = ext === '.md' ? 'text/markdown' : 'text/plain';
       } else if (!mime.startsWith('image/')) mime = 'image/' + (ext === '.jpg' ? 'jpeg' : ext.slice(1));
       const rel = `assets/${slugify(path.basename(name, path.extname(name)))}-${newId()}${ext}`;
-      return ctx.writeStory(async root => {
-        if (root !== store.root) throw new Error('The open story changed.');
+      return store.ctx.writeStory(async root => {
         const file = await projectPath(root, rel);
         await fs.mkdir(path.dirname(file), { recursive: true });
         await fs.writeFile(file, data, { flag: 'wx' });
@@ -162,7 +158,7 @@ export function createStoryModule(ctx: ModuleContext, deps: Dependencies): Modul
     closed = true;
     for (const t of active.values()) t.controller.abort();
     await Promise.all([...active.values()].map(t => t.done));
-    await organizer?.close();
+    await Promise.all([...books.values()].map(({ organizer }) => organizer.close()));
     await server.close();
   } };
 }

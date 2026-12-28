@@ -9,7 +9,7 @@ import type { FalSession } from './session';
 const LIMIT = 90 * 1024 * 1024;
 
 /** fal can only use files it can reach, and its own upload tool expects the caller to send the bytes. */
-export function uploadTool(session: FalSession, root: () => string | null): BrainTool {
+export function uploadTool(session: FalSession): BrainTool {
   return {
     name: 'upload_story_media',
     description: 'fal: send a picture, video or sound that is saved in this story to fal, and get the URL a model needs as input. Use it to animate or edit a picture that is on a sheet or attached to a message. Costs nothing.',
@@ -17,11 +17,10 @@ export function uploadTool(session: FalSession, root: () => string | null): Brai
       properties: { path: { type: 'string', description: 'Path in the story, such as assets/portrait.png' } } },
     async call(args, turn) {
       const signal = AbortSignal.any([turn.signal, session.signal]);
-      const story = root();
       const rel = String(args.path ?? '');
-      if (!story || !/^(assets|\.gitscribe\/cache\/media)\//.test(rel)) return { isError: true, text: 'Choose a file from the assets folder of this story.' };
+      if (!/^(assets|\.gitscribe\/cache\/media)\//.test(rel)) return { isError: true, text: 'Choose a file from the assets folder of this story.' };
       try {
-        const bytes = await fs.readFile(await projectPath(story, rel));
+        const bytes = await fs.readFile(await projectPath(turn.root, rel));
         if (!bytes.length || bytes.length > LIMIT) return { isError: true, text: 'That file is empty or too big for fal. The limit is 90 MB.' };
         const reply = await session.call('upload_file', { prepare_upload: true, file_name: path.basename(rel), file_size: bytes.length }, signal);
         for (const slot of payloads(reply)) {

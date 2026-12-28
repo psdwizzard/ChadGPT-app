@@ -15,7 +15,7 @@ import { Playback, read, ReadingBar } from './Playback';
 import { Sidebar } from './Sidebar';
 import { Spend } from './Cards';
 import { newProject, openProject } from './openProject';
-import { report, Session } from './session';
+import { dispatch, report, sessionFor, useWork, type Session } from './session';
 
 /** Shown when no project is open: the same folders and the same button as the sidebar. */
 export function Library() {
@@ -37,14 +37,19 @@ export function Library() {
   </main>;
 }
 
+/** Chad's work in every book, not only the open one. */
+export function Work() {
+  const requests = useWork((s) => s.requests);
+  useEffect(() => window.gitscribe!.onChadEvent(dispatch), []);
+  return requests.length > 0 ? <Spend request={requests[0]} key={requests[0].id} /> : null;
+}
+
 export function ChatWorkspace({ children }: { children: ReactNode }) {
   useProjectDocs(true);
-  const [session] = useState(() => new Session());
-  const requests = session.use((s) => s.requests);
+  const [session] = useState(() => sessionFor(useStore.getState().project!));
   useEffect(() => {
     let active = true;
     const unsubscribe = window.gitscribe!.onChadEvent((event) => {
-      session.event(event);
       if (event.type !== 'chat-done' || !event.message.text || event.message.status !== 'done') return;
       if (event.chatId !== session.use.getState().current?.id) return;
       void api.getPrefs().then((prefs) => {
@@ -54,10 +59,7 @@ export function ChatWorkspace({ children }: { children: ReactNode }) {
     void session.start();
     return () => { active = false; unsubscribe(); stop(); };
   }, [session]);
-  return <>
-    {children || <Desk session={session} />}
-    {requests.length > 0 && <Spend request={requests[0]} session={session} key={requests[0].id} />}
-  </>;
+  return children || <Desk session={session} />;
 }
 
 function Desk({ session }: { session: Session }) {

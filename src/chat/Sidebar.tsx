@@ -62,10 +62,10 @@ export function Sidebar({ session, close }: { session: Session; close: () => voi
       <button className="new-chat" disabled={creating} onClick={() => {
         setArchived(false); setQuery(''); close(); void session.create();
       }}><Icon name="pen" />New chat</button>
-      <button className="new-project" onClick={() => { close(); void newProject(session); }}><Icon name="folderNew" />New project</button>
+      <button className="new-project" onClick={() => { close(); void newProject(); }}><Icon name="folderNew" />New project</button>
       <button className="rail-link" onClick={() => setGithub('list')}><Icon name="cloud" />Open from GitHub</button>
       <button className="rail-link" onClick={() => setGithub('link')}><Icon name="link" />Add a Git link</button>
-      {github && <GitHubProjects link={github === 'link'} session={session} close={() => { setGithub(undefined); close(); }} />}
+      {github && <GitHubProjects link={github === 'link'} close={() => { setGithub(undefined); close(); }} />}
       <label className="chat-search">
         <Icon name="search" />
         <input id="chat-search" type="search" placeholder="Search chats" aria-label="Search chats" value={query} onChange={(e) => setQuery(e.target.value)} />

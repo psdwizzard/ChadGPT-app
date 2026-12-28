@@ -14,6 +14,8 @@ You need a ChatGPT or Claude account. ChadGPT walks you through signing in.
 ## What it does
 - **Two agents.** Chad talks and writes the book. An organizer reads along in the background and files your people, places,
   objects and events.
+- **Several things at once.** Start Chad in one chat or book, then move to another. A dot shows where he is working, and he
+  tells you when he’s done.
 - **Remembers everything.** Every message is kept, and Chad can look up any detail from any chapter.
 - **Adventure books.** Give any page choices and the reader decides what happens next. Lay out the paths on a map, write each
   page beside it, play it, then share it as a web page or a numbered book to print.

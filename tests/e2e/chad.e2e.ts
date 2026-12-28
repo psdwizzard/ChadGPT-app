@@ -80,6 +80,22 @@ it('saves what was typed before anything else writes to the story, and keeps the
   await shot('4-typed');
 });
 
+it('keeps the cursor and every key while something else is saved to the book', async () => {
+  const editor = page.locator('.book-pane .ProseMirror');
+  const { pairingCode } = await call('clipperStatus');
+  const { data: { token } } = await clip('/pair', { code: pairingCode });
+  const { data: { story } } = await clip('/status', {}, token);
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  const typed = 'Nobody answered, so he sat down on the step and counted the lamps along the quay, one by one, until the last of them went out.';
+  const saves = (async () => { for (let i = 0; i < 6; i++) await clip('/clip', { story, title: `Lamp ${i}`, url: 'https://example.com/lamp', text: 'A lamp is a light.' }, token); })();
+  await page.keyboard.type(typed, { delay: 12 });
+  await saves;
+  await page.keyboard.type(' The end.');
+  await expect.poll(() => editor.innerText()).toContain(`${typed} The end.`);
+});
+
 it('says plainly what to do when no brain is installed, and keeps the message', async () => {
   const [chat] = await call('listChats');
   const { assistant } = await call('sendMessage', { chatId: chat.id, text: 'Who is Tom?' });

@@ -29,7 +29,7 @@ export async function runTurn(store: StoryStore, server: StoryServer, organizer:
     return store.append(chat.id, { ...reply });
   }
 
-  const call: ToolCallContext = { ...ids, signal, addChange(change) {
+  const call: ToolCallContext = { ...ids, root: store.root, signal, addChange(change) {
     cards.push(change);
     ctx.emit({ type: 'chat-change', ...ids, change });
     // A source may invoke this callback inside its own writeStory lock. Queue, never nest.
@@ -54,7 +54,7 @@ export async function runTurn(store: StoryStore, server: StoryServer, organizer:
     const standing = `${instructions}\nCurrent chat: ${chat.id}. Story brief (partial):\n${brief}`;
 
     async function run(saving: boolean) {
-      const grant = await server.grant(call, saving ? [] : writerTools(store, organizer), saving ? [] : deps.sources, () => ctx.root() === store.root);
+      const grant = await server.grant(call, saving ? [] : writerTools(store, organizer), saving ? [] : deps.sources);
       try {
         // Only a lost resume can retry; never replay a turn after visible output or a write.
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -67,7 +67,6 @@ export async function runTurn(store: StoryStore, server: StoryServer, organizer:
           const writes = cards.length;
           for await (const event of deps.runner.run(turn)) {
             signal.throwIfAborted();
-            if (ctx.root() !== store.root) throw new Error('The open story changed.');
             switch (event.type) {
               case 'thread': threadId = event.threadId; break;
               case 'delta':

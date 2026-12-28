@@ -21,13 +21,27 @@ import type { Doc, SyncState, SyncTarget } from '../core/types';
 let root: string | null = null;
 let lastSyncFailure: Extract<SyncState, { state: 'offline' | 'error' }> | null = null;
 
+function oneAtATime() {
+  let chain: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = chain.then(fn);
+    chain = run.catch(() => undefined);
+    return run;
+  };
+}
+
 // Every git operation runs one at a time: an auto-commit must never land in the middle of a
 // sync (it would commit a half-merged working tree).
-let gitChain: Promise<unknown> = Promise.resolve();
-export function gitLocked<T>(fn: () => Promise<T>): Promise<T> {
-  const run = gitChain.then(fn, fn);
-  gitChain = run.catch(() => undefined);
-  return run;
+export const gitLocked = oneAtATime();
+/** Writes by Chad and changing books take turns, so a book never opens halfway through a write. */
+export const storyQueued = oneAtATime();
+
+/** Books Chad wrote in while another was open: not committed yet, and not backed up yet. */
+const uncommitted = new Set<string>();
+const unsynced = new Set<string>();
+export function wroteAway(book: string) {
+  uncommitted.add(book);
+  unsynced.add(book);
 }
 
 export function currentRoot() {
@@ -50,8 +64,10 @@ function author() {
 
 export async function openAt(dir: string) {
   if (!(await P.isProject(dir))) throw new Error('That folder is not a GitScribe project.');
-  root = dir;
-  lastSyncFailure = null;
+  await storyQueued(async () => {
+    root = dir;
+    lastSyncFailure = null;
+  });
   await G.ensureRepo(dir);
   config.addRecent(dir);
   return projectInfo();
@@ -141,8 +157,10 @@ export const handlers = {
     return openAt(dir);
   },
   async closeProject() {
-    root = null;
-    lastSyncFailure = null;
+    await storyQueued(async () => {
+      root = null;
+      lastSyncFailure = null;
+    });
     config.patch({ lastProject: undefined });
   },
   async projectInfo() {
@@ -386,6 +404,7 @@ export const handlers = {
     const r = need();
     try {
       const result = await gitLocked(() => S.syncProject(r, author(), config.getToken()));
+      if (result.ok) unsynced.delete(r);
       lastSyncFailure = result.ok ? null : /offline|reach/i.test(result.message)
         ? { state: 'offline', message: result.message }
         : { state: 'error', message: result.message };
@@ -401,18 +420,28 @@ export type Api = typeof handlers;
 
 /** Last backup before the app closes. Work is already committed, so a failure only waits for next time. */
 export async function backUpOnQuit() {
-  if (!root) return;
-  const { remote, target } = await S.connection(root);
-  if (remote && !target.pullRequest && config.getToken()) await handlers.sync();
+  const token = config.getToken();
+  if (!token) return;
+  for (const book of new Set([...(root ? [root] : []), ...unsynced])) {
+    try {
+      const { remote, target } = await S.connection(book);
+      if (remote && !target.pullRequest) await gitLocked(() => S.syncProject(book, author(), token));
+    } catch (e) {
+      console.error('[chadgpt] last backup', e);
+    }
+  }
 }
 
 /** Called on a timer and when the window loses focus. */
 export async function autoCommit() {
-  const r = root;
-  if (!r) return;
-  try {
-    await gitLocked(() => G.commitAll(r, author()));
-  } catch (e) {
-    console.error('auto-commit failed', e);
+  const books = new Set([...(root ? [root] : []), ...uncommitted]);
+  uncommitted.clear();
+  for (const book of books) {
+    try {
+      await gitLocked(() => G.commitAll(book, author()));
+    } catch (e) {
+      if (book !== root) uncommitted.add(book);
+      console.error('auto-commit failed', e);
+    }
   }
 }

@@ -2,38 +2,33 @@
 import type { GitHubStory } from '../../core/contract';
 import { api } from '../app/api';
 import { ask } from '../app/Prompt';
-import { flushEditors, useStore } from '../app/store';
+import { flushEditors, holdStory, useStore } from '../app/store';
 import { bookPages } from './Book';
-import { report, type Session } from './session';
+import { report } from './session';
 
-/** False when the writer chose to stay. */
-async function leave(session?: Session) {
-  const busy = session?.busy() ?? [];
-  if (busy.length && !confirm('Chad is still replying. Stop him and open the other project?')) return false;
-  if (!useStore.getState().project) return true;
-  await flushEditors();
-  await Promise.all(busy.map((id) => api.stopTurn(id)));
-  await api.stopFiling(); // it carries on when this project is opened again
+/** Save the open book. Chad and the organizer carry on in it. */
+async function leave() {
+  if (!useStore.getState().project) return;
   // A key typed while the folders change over must not be saved into the wrong one.
-  useStore.getState().set({ storyLocked: true });
-  return true;
+  holdStory('switch', true);
+  await flushEditors();
 }
 
 /** `chat` is a chat to show, or 'new' to start one. */
-export async function openProject(root: string, session?: Session, chat?: string) {
+export async function openProject(root: string, chat?: string) {
   try {
-    if (!(await leave(session))) return;
+    await leave();
     const info = await api.openProject(root);
     useStore.getState().set({ pendingChat: chat ?? null });
     await useStore.getState().setProject(info);
     useStore.getState().set({ app: await api.appState() });
-  } catch (error) { report(error); } finally { useStore.getState().set({ storyLocked: false }); }
+  } catch (error) { report(error); } finally { holdStory('switch', false); }
 }
 
 /** Open a project that is on GitHub, downloading it first if it isn't on this computer. */
-export async function openFromGitHub(story: GitHubStory, session?: Session) {
+export async function openFromGitHub(story: GitHubStory) {
   try {
-    if (!(await leave(session))) return false;
+    await leave();
     await api.openGitHubStory(story);
     const pages = bookPages(await api.binder());
     // Chapters without a single sheet: offer the reading that a pasted manuscript gets.
@@ -41,8 +36,7 @@ export async function openFromGitHub(story: GitHubStory, session?: Session) {
     useStore.getState().set(unread ? { pendingChat: 'new', pendingDraft: 'Read my whole book, then set up the people, places and events in it.' } : { pendingChat: null });
     await useStore.getState().setProject(await api.projectInfo());
     useStore.getState().set({ app: await api.appState() });
-    return true;
-  } finally { useStore.getState().set({ storyLocked: false }); }
+  } finally { holdStory('switch', false); }
 }
 
 /** Create a private GitHub repo for the open project. A name already used on GitHub gets a number. */
@@ -59,20 +53,21 @@ export async function connectBackup(name: string) {
   useStore.getState().set({ project: await api.projectInfo() });
 }
 
-export async function newProject(session?: Session) {
+export async function newProject() {
   let adventure = false;
   const name = (await ask('Name your project', '', { placeholder: 'My novel', okLabel: 'Create project',
     check: { label: 'Adventure book: the reader chooses what happens next', onChange: (on) => { adventure = on; } } }))?.trim();
   if (!name) return;
   try {
-    if (!(await leave(session))) return;
+    await leave();
     const { root } = await api.createStory(name, adventure);
     useStore.getState().set({ pendingChat: 'new' });
     await useStore.getState().setProject(await api.projectInfo());
-    useStore.getState().set({ app: await api.appState(), storyLocked: false });
+    useStore.getState().set({ app: await api.appState() });
+    holdStory('switch', false);
     const { signedIn } = await api.githubStatus().catch(() => ({ signedIn: false }));
     if (!signedIn || useStore.getState().project?.root !== root) return;
     await connectBackup(name); // AutoBackup sees the new address and sends the first copy
     useStore.getState().toast('Project created, with a private backup on GitHub.', 'success');
-  } catch (error) { report(error); } finally { useStore.getState().set({ storyLocked: false }); }
+  } catch (error) { report(error); } finally { holdStory('switch', false); }
 }

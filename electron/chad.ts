@@ -9,7 +9,7 @@ import { createAgentModule } from './agent';
 import { createClipModule } from './clip';
 import { config } from './config';
 import { createFalModule } from './fal';
-import { currentRoot, documentsDir, gitLocked, handlers, openAt } from './handlers';
+import { currentRoot, documentsDir, gitLocked, handlers, openAt, storyQueued, wroteAway } from './handlers';
 import { createStoryModule } from './story';
 import { createStoryWriter } from './storyWriter';
 import { createVoiceModule } from './voice';
@@ -69,7 +69,7 @@ export function createChad(): Module<ChadApi> {
     openExternal,
     secrets: { get: config.getSecret, set: config.setSecret },
     prefs: { get: config.getPrefs, set: config.setPrefs },
-    writeStory: createStoryWriter({ root: currentRoot, lock, emit }),
+    writeStory: createStoryWriter({ root: currentRoot, queue: storyQueued, lock, emit, away: wroteAway }),
     gitLocked,
   };
   const agent = createAgentModule(ctx);

@@ -5,16 +5,18 @@ import { assetUrl } from '../app/paths';
 import { useStore } from '../app/store';
 import { Icon } from './Icon';
 import { PictureFor } from './Picture';
-import { report, type Session, type Thread } from './session';
+import { report, sessions, useWork, type Session, type Thread } from './session';
 
-export function Spend({ request, session }: { request: SpendRequest; session: Session }) {
+export function Spend({ request }: { request: SpendRequest & { root?: string } }) {
   const [busy, setBusy] = useState(false);
-  const chat = session.use((s) => s.chats.find((c) => c.id === request.chatId));
+  const project = useStore((s) => s.project);
+  const from = sessions.get(request.root ?? project?.root ?? '');
+  const chat = from?.use.getState().chats.find((c) => c.id === request.chatId)?.title;
   async function answer(choice: SpendAnswer) {
     setBusy(true);
     try {
       await api.answerSpend(request.id, choice);
-      session.use.setState((s) => ({ requests: s.requests.filter((r) => r.id !== request.id && choice !== 'all' && !(choice === 'chat' && r.chatId === request.chatId)) }));
+      useWork.setState((s) => ({ requests: s.requests.filter((r) => r.id !== request.id && choice !== 'all' && !(choice === 'chat' && r.chatId === request.chatId)) }));
     } catch (error) { report(error); }
     finally { setBusy(false); }
   }
@@ -23,7 +25,7 @@ export function Spend({ request, session }: { request: SpendRequest; session: Se
   return <div className="modal-back">
     <section className="modal spend-card" role="alertdialog" aria-label="Allow a charge?">
       <div className="body">
-        <small>{chat?.title}</small>
+        <small>{from && from.root !== project?.root ? `${from.name}: ${chat}` : chat}</small>
         <h2>{request.title}</h2>
         <p>{request.model} · {cost}</p>
         <p>{price === undefined ? 'fal hasn’t given a price. You may still be charged.' : 'This will use your fal balance.'}</p>

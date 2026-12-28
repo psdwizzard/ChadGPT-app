@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api } from './api';
-import { flushEditors, reloadStory, useStore } from './store';
+import { holdTyping } from './holdTyping';
+import { flushEditors, holdStory, reloadStory, useStore } from './store';
 import { Welcome } from './Welcome';
 import { TopBar } from './TopBar';
 import { Binder } from './Binder';
@@ -14,7 +15,7 @@ import { PromptDialog } from './Prompt';
 import { WikiSuggest } from './WikiSuggest';
 import { Board } from './Boards';
 import { Onboarding } from '../onboarding/Onboarding';
-import { ChatWorkspace, Library } from '../chat/ChatWorkspace';
+import { ChatWorkspace, Library, Work } from '../chat/ChatWorkspace';
 import '../styles/chat.css';
 
 // Exposed for end-to-end tests and debugging from DevTools.
@@ -54,13 +55,17 @@ export default function App() {
         useStore.getState().toast('Could not reload your story. Reopen it before you edit.', 'error');
       });
     });
+    let resumeTyping: (() => void) | undefined;
     const offLock = bridge?.onStoryLock(async (locked) => {
       if (locked) {
-        flushSync(() => useStore.getState().set({ storyLocked: true }));
+        resumeTyping = holdTyping();
+        flushSync(() => holdStory('write', true));
         await flushEditors();
       } else {
         await reloading;
-        flushSync(() => useStore.getState().set({ storyLocked: false }));
+        flushSync(() => holdStory('write', false));
+        resumeTyping?.();
+        resumeTyping = undefined;
       }
     });
     const onBlur = () => {
@@ -104,6 +109,7 @@ export default function App() {
       {stage === 'error' && <div className="empty"><p>ChadGPT couldn’t start. <button className="btn" onClick={start}>Try again</button></p></div>}
       {stage === 'setup' && <Onboarding onDone={start} />}
       {stage === 'ready' && (project ? <ChatWorkspace key={project.root}>{studio && <Workspace />}</ChatWorkspace> : studio ? <Welcome /> : <Library />)}
+      {stage === 'ready' && <Work />}
       <AutoBackup />
       {settingsOpen && <Settings />}
       <PromptDialog />

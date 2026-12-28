@@ -8,9 +8,14 @@ import { useStore } from '../app/store';
 import { Icon } from './Icon';
 import { useAdventure } from './Adventure';
 import { connectBackup, openProject } from './openProject';
-import { report, type Session } from './session';
+import { report, useWork, type Session } from './session';
 
 const SHOWN = 6;
+
+function Mark({ working, fresh }: { working: boolean; fresh: boolean }) {
+  if (working) return <i className="mark working" role="img" aria-label="Chad is working" title="Chad is working" />;
+  return fresh ? <i className="mark" role="img" aria-label="New reply" title="New reply" /> : null;
+}
 
 /** Projects as folders with their chats inside. Opening a chat in another folder switches to that project. */
 export function Projects({ session, archived, close, onChatMenu }: {
@@ -25,6 +30,7 @@ export function Projects({ session, archived, close, onChatMenu }: {
   const [menu, setMenu] = useState<{ item: ProjectSummary; x: number; y: number }>();
   const { name } = project.settings;
   const adventure = useAdventure();
+  const { working, fresh } = useWork();
   useEffect(() => {
     let active = true;
     void api.projects().then((list) => { if (active) setProjects(list); }, report);
@@ -51,9 +57,10 @@ export function Projects({ session, archived, close, onChatMenu }: {
           <button aria-expanded={expanded} title={title} onClick={() => setOpen({ ...open, [item.root]: !expanded })}>
             <Icon name={expanded ? 'folderOpen' : 'folder'} /><span>{title}</span>
           </button>
+          {(!here || !expanded) && <Mark working={Object.values(working).includes(item.root)} fresh={Object.values(fresh).includes(item.root)} />}
           <button className="icon-btn" title={`New chat in ${title}`} onClick={() => {
             close();
-            if (here) void session.create(); else void openProject(item.root, session, 'new');
+            if (here) void session.create(); else void openProject(item.root, 'new');
           }}><Icon name="pen" size={15} /></button>
           <button className="icon-btn" aria-label={`Options for ${title}`} onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -67,8 +74,9 @@ export function Projects({ session, archived, close, onChatMenu }: {
             return <div className={`chat-row${selected ? ' selected' : ''}`} key={c.id}>
               <button aria-current={selected} title={c.title} onClick={() => {
                 close();
-                if (here) session.open(c.id); else void openProject(item.root, session, c.id);
+                if (here) session.open(c.id); else void openProject(item.root, c.id);
               }}>{c.title}</button>
+              <Mark working={c.id in working} fresh={c.id in fresh} />
               {info && <button className="icon-btn" aria-label={`Options for ${c.title}`} onClick={(e) => onChatMenu(info, e.currentTarget.getBoundingClientRect())}><Icon name="more" /></button>}
             </div>;
           })}
@@ -89,7 +97,7 @@ export function Projects({ session, archived, close, onChatMenu }: {
             useStore.getState().toast('This project now has a private backup on GitHub.', 'success');
           }).catch(report);
         }}>Back up to GitHub</button>}
-      </> : <button onClick={() => { setMenu(undefined); void openProject(menu.item.root, session); }}>Open</button>}
+      </> : <button onClick={() => { setMenu(undefined); void openProject(menu.item.root); }}>Open</button>}
       <button onClick={() => { setMenu(undefined); void api.showFile(menu.item.root).catch(report); }}>Show in folder</button>
     </Popup>}
   </>;

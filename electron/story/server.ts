@@ -7,7 +7,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@model
 import type { BrainTool, ToolCallContext, ToolSource } from '../../core/contract';
 import { messageFor } from './storage';
 
-type Grant = { context: ToolCallContext; tools: Map<string, BrainTool>; active: Set<Promise<unknown>>; current: () => boolean };
+type Grant = { context: ToolCallContext; tools: Map<string, BrainTool>; active: Set<Promise<unknown>> };
 
 /** No MCP session id or cookies: the bearer is the sole, turn-scoped authority. */
 export class StoryServer {
@@ -29,7 +29,7 @@ export class StoryServer {
     this.host = `127.0.0.1:${addr.port}`;
   }
 
-  async grant(context: ToolCallContext, story: BrainTool[], sources: ToolSource[], current: () => boolean) {
+  async grant(context: ToolCallContext, story: BrainTool[], sources: ToolSource[]) {
     context.signal.throwIfAborted();
     await (this.ready ??= this.listen());
     const tools = new Map(story.map(tool => [tool.name, tool]));
@@ -42,7 +42,7 @@ export class StoryServer {
     const token = randomBytes(32).toString('base64url');
     const active = new Set<Promise<unknown>>();
     const key = `Bearer ${token}`;
-    this.grants.set(key, { context, tools, active, current });
+    this.grants.set(key, { context, tools, active });
     return {
       mcp: { url: `http://${this.host}/mcp`, token },
       revoke: async () => {
@@ -58,7 +58,7 @@ export class StoryServer {
     if (host !== this.host || (origin !== undefined && origin !== `http://${this.host}`)) return res.writeHead(403).end();
     if (req.url !== '/mcp') return res.writeHead(404).end();
     const grant = this.grants.get(authorization ?? '');
-    if (!grant || grant.context.signal.aborted || !grant.current()) return res.writeHead(401).end();
+    if (!grant || grant.context.signal.aborted) return res.writeHead(401).end();
     if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
     if (Number(req.headers['content-length']) > 8 * 1024 * 1024) return res.writeHead(413).end();
 
@@ -70,7 +70,7 @@ export class StoryServer {
     server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
       const tool = grant.tools.get(params.name);
       try {
-        if (!tool || !grant.current() || this.grants.get(authorization!) !== grant) throw new Error('This tool is not available now.');
+        if (!tool || this.grants.get(authorization!) !== grant) throw new Error('This tool is not available now.');
         const signal = AbortSignal.any([grant.context.signal, extra.signal]);
         signal.throwIfAborted();
         const task = tool.call(params.arguments ?? {}, { ...grant.context, signal });
