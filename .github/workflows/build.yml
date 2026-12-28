@@ -6,7 +6,7 @@ on:
     tags: ['v[0-9]*']
 
 permissions:
-  contents: read
+  contents: write # only to put the finished installer in the private `builds` release
 
 jobs:
   build:
@@ -89,9 +89,10 @@ jobs:
         run: |
           $voice = Resolve-Path 'release/mac*/ChadGPT.app/Contents/Resources/voice'
           node voice-engine/build.mjs --smoke $voice.Path
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ${{ steps.package.outputs.name }}
-          path: release/${{ steps.package.outputs.name }}.${{ matrix.extension }}
-          compression-level: 0
-          if-no-files-found: error
+      # Workflow artifacts share a small quota, which a few of these fill. Release files don't count.
+      - name: Keep the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload builds "release/${{ steps.package.outputs.name }}.${{ matrix.extension }}" --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE) { throw 'The installer could not be kept.' }
