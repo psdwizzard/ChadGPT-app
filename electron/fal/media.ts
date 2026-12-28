@@ -51,13 +51,18 @@ function* mediaFiles(result: CallToolResult): Generator<Media> {
   }
 }
 
+export function isFalFile(address: string) {
+  const url = new URL(address);
+  return url.protocol === 'https:' && !url.port && /(^|\.)fal\.media$/.test(url.hostname);
+}
+
 async function download(media: Media, file: string, signal: AbortSignal) {
   let mime = media.mime;
   let body: AsyncIterable<Uint8Array> | Uint8Array[];
   if ('url' in media) {
-    const url = new URL(media.url);
     // Tool results can contain model-generated URLs. Never fetch arbitrary hosts or forward OAuth.
-    if (url.protocol !== 'https:' || url.port || !/(^|\.)fal\.media$/.test(url.hostname)) throw new Error('Not a fal file.');
+    if (!isFalFile(media.url)) throw new Error('Not a fal file.');
+    const url = new URL(media.url);
     const response = await fetch(url, { signal, redirect: 'error' });
     if (!response.ok || !response.body) {
       await response.body?.cancel();

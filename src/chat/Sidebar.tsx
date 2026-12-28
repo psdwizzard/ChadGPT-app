@@ -18,7 +18,7 @@ export function Sidebar({ session, close }: { session: Session; close: () => voi
   const theme = useStore((s) => s.theme);
   const backupFailed = useStore((s) => s.sync.state === 'error');
   const [accounts, setAccounts] = useState(false);
-  const [github, setGithub] = useState(false);
+  const [github, setGithub] = useState<'list' | 'link'>();
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ChatHit[] | null>(null);
@@ -63,8 +63,9 @@ export function Sidebar({ session, close }: { session: Session; close: () => voi
         setArchived(false); setQuery(''); close(); void session.create();
       }}><Icon name="pen" />New chat</button>
       <button className="new-project" onClick={() => { close(); void newProject(session); }}><Icon name="folderNew" />New project</button>
-      <button className="rail-link" onClick={() => setGithub(true)}><Icon name="cloud" />Open from GitHub</button>
-      {github && <GitHubProjects session={session} close={() => { setGithub(false); close(); }} />}
+      <button className="rail-link" onClick={() => setGithub('list')}><Icon name="cloud" />Open from GitHub</button>
+      <button className="rail-link" onClick={() => setGithub('link')}><Icon name="link" />Add a Git link</button>
+      {github && <GitHubProjects link={github === 'link'} session={session} close={() => { setGithub(undefined); close(); }} />}
       <label className="chat-search">
         <Icon name="search" />
         <input id="chat-search" type="search" placeholder="Search chats" aria-label="Search chats" value={query} onChange={(e) => setQuery(e.target.value)} />

@@ -1,10 +1,14 @@
 import type { BrainTool, FalApi, FalStatus, Module, ModuleContext, ToolSource } from '../../core/contract';
+import { pendingJobs, waitForJobs } from './jobs';
 import { saveMedia } from './media';
 import { replyText } from './result';
 import { FalSession } from './session';
 import { billable, nonBillable, SpendGate } from './spend';
+import { uploadTool } from './upload';
 
 const outputTools = ['run_model', 'submit_job', 'submit_jobs', 'get_job_result', 'check_job', 'wait_for_jobs', 'show_media'];
+// Together with one last 75-second request, less than the 12 minutes electron/agent allows a tool call.
+const PATIENCE = 10 * 60_000;
 
 function offeredTool(ctx: ModuleContext, session: FalSession, gate: SpendGate, tools: Set<string>, tool: Omit<BrainTool, 'call'>): BrainTool {
   const { name } = tool;
@@ -15,6 +19,7 @@ function offeredTool(ctx: ModuleContext, session: FalSession, gate: SpendGate, t
       const signal = AbortSignal.any([turn.signal, session.signal]);
       const root = ctx.root();
       if (!root) return { isError: true, text: 'Open a story first.' };
+      const deadline = Date.now() + PATIENCE;
       try {
         signal.throwIfAborted();
         if (paid && !await gate.approve(session, tools, name, args, turn.chatId, signal)) {
@@ -26,8 +31,19 @@ function offeredTool(ctx: ModuleContext, session: FalSession, gate: SpendGate, t
         const text = replyText(result);
         if (result.isError) return { text, isError: true };
         if (!outputTools.includes(name)) return { text };
-        const notes = await saveMedia(ctx, root, turn, signal, result);
-        return { text: [text, ...notes].join('\n') };
+        const reply = [text, ...await saveMedia(ctx, root, turn, signal, result)];
+        const jobs = tools.has('wait_for_jobs') ? pendingJobs(result, args.endpoint_id) : [];
+        if (jobs.length) {
+          const waiting = waitForJobs(session, jobs, signal, deadline);
+          let step = await waiting.next();
+          for (; !step.done; step = await waiting.next()) {
+            reply.push(replyText(step.value), ...await saveMedia(ctx, root, turn, signal, step.value));
+          }
+          reply.push(step.value.length
+            ? `Still being made. Nothing is wrong. Call wait_for_jobs again now with exactly these, before you end your reply, and never submit them again: ${JSON.stringify({ jobs: step.value })}`
+            : 'The app waited for every job. The last reply above is the current one.');
+        }
+        return { text: reply.join('\n') };
       } catch {
         if (turn.signal.aborted) return { isError: true, text: 'Stopped.' };
         if (!session.connected) return { isError: true, text: 'Sign in to fal again.' };
@@ -52,10 +68,11 @@ export function createFalModule(ctx: ModuleContext): Module<FalApi> & { source: 
         const list = await current.list();
         if (!current.connected) return [];
         const names = new Set(list.map(tool => tool.name));
-        return list.filter(tool => nonBillable.includes(tool.name) || billable.includes(tool.name)).map(tool =>
+        const offered = list.filter(tool => nonBillable.includes(tool.name) || billable.includes(tool.name)).map(tool =>
           offeredTool(ctx, current, gate, names, {
             name: tool.name, inputSchema: tool.inputSchema, description: `fal: ${tool.description ?? tool.name}`,
           }));
+        return names.has('upload_file') ? [...offered, uploadTool(current, ctx.root)] : offered;
       } catch {
         // An offline optional service must never stop a writing turn.
         return [];

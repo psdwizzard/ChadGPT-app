@@ -20,15 +20,16 @@ import { report, Session } from './session';
 /** Shown when no project is open: the same folders and the same button as the sidebar. */
 export function Library() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [github, setGithub] = useState(false);
+  const [github, setGithub] = useState<'list' | 'link'>();
   useEffect(() => { void api.projects().then(setProjects, report); }, []);
   return <main className="chat-library">
     <section>
       <ChadAvatar mood="idle" size={94} />
       <h1>Your projects</h1>
       <button className="btn primary" onClick={() => void newProject()}>New project</button>
-      <button className="btn" onClick={() => setGithub(true)}>Open from GitHub</button>
-      {github && <GitHubProjects close={() => setGithub(false)} />}
+      <button className="btn" onClick={() => setGithub('list')}>Open from GitHub</button>
+      <button className="btn" onClick={() => setGithub('link')}>Add a Git link</button>
+      {github && <GitHubProjects link={github === 'link'} close={() => setGithub(undefined)} />}
       <button className="btn" onClick={() => void api.openProjectDialog().then((info) => { if (info) return useStore.getState().setProject(info); }).catch(report)}>Open folder</button>
       {projects.map((p) => <button className="recent-item" title={p.root} key={p.root} onClick={() => void openProject(p.root)}><Icon name="folder" />{p.name}</button>)}
       <button className="btn ghost" onClick={() => useStore.getState().set({ studio: true })}>Studio</button>

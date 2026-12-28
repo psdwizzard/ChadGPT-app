@@ -19,7 +19,8 @@ export function failure(id: BrainId, detail: unknown, resuming = false): BrainEv
 
 export function activity(id: string, tool: string, status: 'running' | 'done' | 'error'): BrainEvent {
   const label = /web.?search/i.test(tool) ? 'Searching the web'
-    : /run_model|submit_job|wait_for_jobs|get_job|check_job|show_media|generate/i.test(tool) ? 'Making media'
+    : /submit_job|wait_for_jobs/i.test(tool) ? 'Making media. A video can take a few minutes'
+    : /run_model|get_job|check_job|show_media|generate/i.test(tool) ? 'Making media'
     : /model|pricing|estimate_cost|upload|guidance/i.test(tool) ? 'Checking fal'
     : /import_text/.test(tool) ? 'Putting it in your book'
     : /ask_organizer/.test(tool) ? 'Handing it to the organizer'

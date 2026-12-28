@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { handlers, autoCommit, backUpOnQuit, currentRoot } from './handlers';
 import { createChad } from './chad';
+import { servePart } from './serveFile';
 import type { ChadApi, Module } from '../core/contract';
 
 const DEV_URL = process.env.GITSCRIBE_DEV_URL;
@@ -36,7 +37,8 @@ function registerProtocols() {
     const { pathname } = new URL(req.url);
     const p = path.normalize(path.join(root, decodeURIComponent(pathname)));
     if (!insideDir(root, p)) return new Response('Forbidden', { status: 403 });
-    return net.fetch(pathToFileURL(p).toString());
+    const range = req.headers.get('range');
+    return range ? servePart(p, range) : net.fetch(pathToFileURL(p).toString());
   });
 }
 

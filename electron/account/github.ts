@@ -30,17 +30,25 @@ async function request<T>(url: string, signal: AbortSignal, token: string, body?
 
 class SignInRequired extends Error {}
 
-type RepoPage = { data?: { viewer: { repositories: {
-  pageInfo: { hasNextPage: boolean; endCursor: string };
-  nodes: ({ nameWithOwner: string; pushedAt: string | null; isArchived: boolean; viewerPermission: string;
-    defaultBranchRef: { name: string; target: { tree?: { entries: { name: string }[] } } } | null } | null)[];
-} } } };
+type Repo = { nameWithOwner: string; pushedAt: string | null; isArchived: boolean; viewerPermission: string;
+  defaultBranchRef: { name: string; target: { tree?: { entries: { name: string }[] } } } | null };
+type RepoPage = { data?: { viewer: { repositories: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: (Repo | null)[] } } } };
+const repoFields = 'nameWithOwner pushedAt isArchived viewerPermission defaultBranchRef { name target { ... on Commit { tree { entries { name } } } } }';
+
+const canSave = (repo: Repo) => !repo.isArchived && ['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission);
+
+function asStory(repo: Repo): GitHubStory {
+  return {
+    repo: repo.nameWithOwner, branch: repo.defaultBranchRef?.name ?? BRANCH, updatedAt: Date.parse(repo.pushedAt ?? '') || 0,
+    kind: projectKind(repo.defaultBranchRef?.target.tree?.entries.map((e) => e.name) ?? []),
+  };
+}
 
 // The top-level names are enough to tell a story from anything else, in one request for 50 repositories.
 const reposQuery = `query($after: String) { viewer { repositories(first: 50, after: $after, orderBy: { field: PUSHED_AT, direction: DESC },
   affiliations: [OWNER, COLLABORATOR], ownerAffiliations: [OWNER, COLLABORATOR]) {
   pageInfo { hasNextPage endCursor }
-  nodes { nameWithOwner pushedAt isArchived viewerPermission defaultBranchRef { name target { ... on Commit { tree { entries { name } } } } } }
+  nodes { ${repoFields} }
 } } }`;
 
 export function github(ctx: ModuleContext) {
@@ -103,16 +111,25 @@ export function github(ctx: ModuleContext) {
         if (!data) throw new Error('GitHub couldn’t list your projects. Please try again.');
         const { nodes, pageInfo } = data.viewer.repositories;
         for (const repo of nodes) {
-          if (!repo || repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission)) continue;
-          stories.push({
-            repo: repo.nameWithOwner, branch: repo.defaultBranchRef?.name ?? BRANCH, updatedAt: Date.parse(repo.pushedAt ?? '') || 0,
-            kind: projectKind(repo.defaultBranchRef?.target.tree?.entries.map((e) => e.name) ?? []),
-          });
+          if (repo && canSave(repo)) stories.push(asStory(repo));
         }
         if (!pageInfo.hasNextPage) break;
         after = pageInfo.endCursor;
       }
       return stories;
+    },
+    async githubStory(link: string) {
+      const [, owner, name] = link.trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i) ?? [];
+      if (!name) throw new Error('Paste a link from GitHub, like https://github.com/name/story');
+      const token = ctx.secrets.get('github');
+      if (!token) throw new SignInRequired('Sign in to GitHub first.');
+      const { data } = await request<{ data?: { repository: Repo | null } }>('https://api.github.com/graphql', lifetime.signal, token, {
+        query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${repoFields} } }`, variables: { owner, name },
+      });
+      const repo = data?.repository;
+      if (!repo) throw new Error('Can’t find that on GitHub. If it’s someone else’s, ask them to invite you, then accept the invite in your email.');
+      if (!canSave(repo)) throw new Error('You can look at that one, but not save to it. Ask its owner to invite you.');
+      return asStory(repo);
     },
     async createStoryRepo(name: string) {
       const root = ctx.root();

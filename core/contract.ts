@@ -249,6 +249,8 @@ export interface AccountApi {
   createStoryRepo(name: string): Promise<{ url: string; target: SyncTarget }>;
   /** The newest repositories the writer owns or was invited to, and can save to. */
   githubStories(): Promise<GitHubStory[]>;
+  /** The repository behind a pasted link, if the writer can save to it. */
+  githubStory(link: string): Promise<GitHubStory>;
   /** Opens the copy on this computer, or downloads one into Documents/ChadGPT and starts a story if it is empty. */
   openGitHubStory(story: Pick<GitHubStory, 'repo' | 'branch'>): Promise<{ root: string }>;
   getPrefs(): Promise<ChadPrefs>;

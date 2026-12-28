@@ -8,6 +8,9 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { DEFAULT_PREFS, type BrainTool, type ModuleContext, type SpendAnswer, type SpendRequest, type StoryChange, type ToolCallContext } from '../core/contract';
 import { createFalModule } from '../electron/fal';
 
+// The pause between two looks at a running job.
+vi.mock('node:timers/promises', () => ({ setTimeout: async (_ms: number, _value: unknown, { signal }: { signal: AbortSignal }) => { signal.throwIfAborted(); } }));
+
 const issuer = 'https://authkit.fal.ai';
 const resource = 'https://mcp.fal.ai/mcp-relay';
 const args = { endpoint_id: 'test/draw', input: { prompt: 'A unicorn', num_images: 2 } };
@@ -26,6 +29,8 @@ async function fixture() {
   const scenario = {
     root: dir, opened: 0, refreshes: 0, registrations: 0, wrongStateStatus: 0, rejectRefresh: false, rejectAccess: false,
     deny: false, pending: false, badDownload: false, brokenSubmission: false, results: generation as unknown,
+    /** Replies to wait_for_jobs in order; 'lost' drops the connection. The last one repeats. */
+    waits: [] as unknown[], onWait() {}, uploads: [] as { path: string; type?: string; body: string }[],
     pricing: { prices: [{ endpoint_id: args.endpoint_id, unit_price: 0.04, unit: 'image', currency: 'USD' }] } as unknown,
     tools: ['search_models', 'get_pricing', 'run_model', 'submit_job', 'submit_jobs', 'wait_for_jobs', 'get_job_result', 'future_free_tool'],
     downloads: [] as string[], leakedAuth: false,
@@ -102,7 +107,23 @@ async function fixture() {
       if (params.name === 'estimate_cost') return reply({ content: [], structuredContent: { estimated_cost_usd: 0.12 } });
       if (params.name === 'search_models') return reply({ content: [{ type: 'text', text: 'Unicorn' }] });
       if (params.name === 'run_model' && scenario.brokenSubmission) return json({ error: 'lost' }, 502);
+      if (params.name === 'upload_file') {
+        return reply({ content: [{ type: 'text', text: JSON.stringify({ status: 'upload_required', method: 'PUT', headers: { 'Content-Type': 'image/png' },
+          upload_url: 'https://v3b.fal.media/files/new.png?signature=secret', file_url: 'https://v3b.fal.media/files/new.png' }) }] });
+      }
+      if (params.name === 'wait_for_jobs' && scenario.waits.length) {
+        scenario.onWait();
+        const next = scenario.waits.length > 1 ? scenario.waits.shift() : scenario.waits[0];
+        if (next === 'lost') return json({}, 502);
+        return reply({ content: [{ type: 'text', text: JSON.stringify(next) }] });
+      }
       return reply({ content: [{ type: 'text', text: JSON.stringify(scenario.results) }], structuredContent: scenario.results });
+    }
+    if (url.pathname.startsWith('/files/') && req.method === 'PUT') {
+      if (req.headers.authorization) scenario.leakedAuth = true;
+      scenario.uploads.push({ path: url.pathname, type: req.headers['content-type'], body });
+      res.writeHead(200).end();
+      return;
     }
     if (url.pathname.startsWith('/files/')) {
       scenario.downloads.push(url.pathname);
@@ -115,7 +136,7 @@ async function fixture() {
         res.end('x');
         return;
       }
-      res.writeHead(200, { 'Content-Type': url.pathname.endsWith('.wav') ? 'audio/wav' : 'image/png' }).end(url.pathname);
+      res.writeHead(200, { 'Content-Type': url.pathname.endsWith('.wav') ? 'audio/wav' : url.pathname.endsWith('.mp4') ? 'video/mp4' : 'image/png' }).end(url.pathname);
       return;
     }
     json({}, 404);
@@ -355,6 +376,74 @@ it('never replays a submission with an uncertain outcome', async () => {
   await f.app.api.answerSpend((await f.nextCard()).id, 'once');
   expect((await pending).text).toContain('Do not submit');
   expect(f.calls.map(c => c.name)).toEqual(['get_pricing', 'run_model']);
+});
+
+const job = (n: number, more: object = { status: 'pending', terminal: false }) => ({ index: n, endpoint_id: 'test/film', request_id: `film-${n}`,
+  status_url: `https://queue.fal.run/film-${n}/status`, response_url: `https://queue.fal.run/film-${n}`, ...more });
+const finished = (n: number) => job(n, { status: 'completed', terminal: true, result: { video: { url: `https://v3.fal.media/files/film-${n}.mp4`, content_type: 'video/mp4' } } });
+
+it('waits for slow videos by itself, through a dropped connection, and saves each one as it finishes', async () => {
+  const f = await fixture();
+  const tools = await f.tools();
+  f.ctx.prefs.set({ spendFreely: 'all' });
+  f.scenario.results = { all_submitted: false, jobs: [job(0, { status: 'submitted' }), job(1, { status: 'submitted' }), { index: 2, endpoint_id: 'test/film', status: 'rejected' }] };
+  f.scenario.waits = [{ jobs: [job(0), job(1)] }, 'lost', { jobs: [finished(0), job(1, { status: 'lookup_error', terminal: false })] }, { jobs: [job(1)] },
+    { jobs: [finished(1)] }];
+  const reply = await tools.submit_jobs.call({ requests: [args, args, args] }, f.turn);
+  expect(reply.isError).toBeUndefined();
+  expect(reply.text).not.toContain('Still being made');
+  expect(f.changes.map(c => c.docType)).toEqual(['video', 'video']);
+  expect(await fs.readFile(path.join(f.dir, f.changes[1].path), 'utf8')).toBe('/files/film-1.mp4');
+  expect(f.calls.filter(c => c.name === 'submit_jobs')).toHaveLength(1);
+  const waits = f.calls.filter(c => c.name === 'wait_for_jobs').map(c => (c.arguments.jobs as { index: number }[]).map(j => j.index));
+  expect(waits).toEqual([[0, 1], [0, 1], [0, 1], [1], [1]]);
+});
+
+it('collects a video that outlasts run_model, and hands back the ticket when time runs out', async () => {
+  const f = await fixture();
+  const tools = await f.tools();
+  f.ctx.prefs.set({ spendFreely: 'all' });
+  const { endpoint_id: _, index: __, ...ticket } = job(7, { status: 'processing' });
+  f.scenario.results = ticket;
+  f.scenario.waits = [{ jobs: [finished(7)] }];
+  await tools.run_model.call({ endpoint_id: 'test/film', input: {} }, f.turn);
+  expect(f.changes).toHaveLength(1);
+  expect(f.calls.at(-1)!.arguments.jobs).toEqual([expect.objectContaining({ index: 0, endpoint_id: 'test/film', request_id: 'film-7' })]);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  f.scenario.waits = [{ jobs: [job(7)] }];
+  f.scenario.onWait = () => { vi.setSystemTime(Date.now() + 4 * 60_000); };
+  const reply = await tools.run_model.call({ endpoint_id: 'test/film', input: {} }, f.turn);
+  expect(reply.text).toMatch(/Still being made.*never submit.*film-7/s);
+  expect(f.calls.slice(-4).map(c => c.name)).toEqual(['run_model', 'wait_for_jobs', 'wait_for_jobs', 'wait_for_jobs']);
+});
+
+it('ends the wait when a video fails or the writer presses Stop', async () => {
+  const f = await fixture();
+  const tools = await f.tools();
+  f.ctx.prefs.set({ spendFreely: 'all' });
+  f.scenario.results = { jobs: [job(0, { status: 'submitted' })] };
+  f.scenario.waits = [{ jobs: [job(0, { status: 'failed', terminal: true, error: 'Blocked by the filter' })] }];
+  expect((await tools.submit_jobs.call({ requests: [args] }, f.turn)).text).toContain('Blocked by the filter');
+  f.scenario.waits = [{ jobs: [job(0)] }];
+  f.scenario.onWait = () => f.stop.abort();
+  expect(await tools.submit_jobs.call({ requests: [args] }, f.turn)).toEqual({ isError: true, text: 'Stopped.' });
+  expect(f.changes).toEqual([]);
+});
+
+it('sends a picture from the story to fal, and nothing outside its media folders', async () => {
+  const f = await fixture();
+  f.scenario.tools.push('upload_file');
+  const { upload_story_media: upload } = await f.tools();
+  await fs.mkdir(path.join(f.dir, 'assets'));
+  await fs.writeFile(path.join(f.dir, 'assets/ada.png'), 'pixels');
+  expect(await upload.call({ path: 'assets/ada.png' }, f.turn)).toEqual({ text: '{"url":"https://v3b.fal.media/files/new.png"}' });
+  expect(f.scenario.uploads).toEqual([{ path: '/files/new.png', type: 'image/png', body: 'pixels' }]);
+  expect(f.calls.at(-1)!.arguments).toEqual({ prepare_upload: true, file_name: 'ada.png', file_size: 6 });
+  expect(f.scenario.leakedAuth).toBe(false);
+  for (const bad of ['Manuscript/chapter-1.md', 'assets/../secret.txt', '/etc/hosts', 'assets/missing.png', undefined]) {
+    expect((await upload.call({ path: bad }, f.turn)).isError).toBe(true);
+  }
+  expect(f.scenario.uploads).toHaveLength(1);
 });
 
 it('streams video above 95 MiB into local cache, saves audio in assets and refuses unrelated URLs', async () => {

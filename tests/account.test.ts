@@ -235,6 +235,28 @@ it('lists what can be written in, and tells stories from empty and unrelated rep
   expect(JSON.parse(http.mock.calls[1][1]!.body as string).variables).toEqual({ after: 'next' });
 });
 
+it('finds the repository behind a pasted link, and says why one cannot be used', async () => {
+  await expect(account.api.githubStory('https://github.com/me/story')).rejects.toThrow('Sign in');
+  secrets.set('github', 'fake-token');
+  const answer = (viewerPermission: string | null) => Response.json({ data: { repository: viewerPermission && { nameWithOwner: 'Me/my.story', pushedAt: null, isArchived: false, viewerPermission,
+    defaultBranchRef: { name: 'master', target: { tree: { entries: [{ name: 'Manuscript' }] } } } } } });
+  for (const link of ['https://github.com/me/my.story', ' https://github.com/me/my.story.git ', 'github.com/me/my.story/', 'https://www.github.com/me/my.story/tree/master/Manuscript?tab=1',
+    'git@github.com:me/my.story.git', 'ssh://git@github.com/me/my.story.git']) {
+    http.mockResolvedValueOnce(answer('WRITE'));
+    expect(await account.api.githubStory(link)).toMatchObject({ repo: 'Me/my.story', branch: 'master', kind: 'story' });
+    expect(JSON.parse(http.mock.lastCall![1]!.body as string).variables).toEqual({ owner: 'me', name: 'my.story' });
+  }
+  http.mockResolvedValueOnce(answer('READ'));
+  await expect(account.api.githubStory('https://github.com/me/my.story')).rejects.toThrow('not save');
+  http.mockResolvedValueOnce(answer(null));
+  await expect(account.api.githubStory('https://github.com/me/my.story')).rejects.toThrow('invite');
+  const calls = http.mock.calls.length;
+  for (const link of ['', 'my story', 'https://gitlab.com/me/story', 'https://github.com/me', 'https://evil.com/github.com/me/story']) {
+    await expect(account.api.githubStory(link)).rejects.toThrow('Paste a link');
+  }
+  expect(http).toHaveBeenCalledTimes(calls);
+});
+
 it('opens a story laid out by hand, gives its pages lasting ids, and syncs back without losing anything', async () => {
   const files = remote({ 'README.md': 'Mine', '.gitignore': 'drafts/', 'Manuscript/01 The Storm.md': 'Rain fell.', 'Characters/Ada.md': 'A sailor.', 'World/Locations/Quay.md': '# The quay', 'art/map.txt': 'x' });
   const { root: dir } = await account.api.openGitHubStory({ repo: 'me/By-Hand', branch: 'master' });

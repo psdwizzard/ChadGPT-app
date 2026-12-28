@@ -17,13 +17,15 @@ You need a ChatGPT or Claude account. ChadGPT walks you through signing in.
 - **Remembers everything.** Every message is kept, and Chad can look up any detail from any chapter.
 - **Adventure books.** Give any page choices and the reader decides what happens next. Lay out the paths on a map, write each
   page beside it, play it, then share it as a web page or a numbered book to print.
-- **Open from GitHub.** Pick up a story you already have there: a Manuscript folder of .md files is enough.
+- **Open from GitHub.** Pick up a story you already have there, or paste its link with **Add a Git link**. A Manuscript folder
+  of .md files is enough.
 - **Search.** Look up any name or words across the book, people, places and notes. It runs on your computer and uses no AI.
 - **Pictures on people and places.** Add your own, or put one Chad made on their page.
 - **Connections.** Love interests, allies and family on each person’s page. The organizer fills them in as you write.
 - **Undo.** Every change Chad makes has an Undo button.
 - **Reads aloud.** The voices run on your computer, with no account and no internet.
-- **Pictures, video and sound** through [fal](https://fal.ai), if you connect it. It asks before spending.
+- **Pictures, video and sound** through [fal](https://fal.ai), if you connect it. It asks before spending. Chad can also bring a
+  picture from your story to life.
 - **Private backup** to your own GitHub account, if you connect it.
 - **Browser clipper** for saving research from Chrome or Edge.
 
